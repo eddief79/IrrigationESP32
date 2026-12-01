@@ -7,6 +7,7 @@
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "esp_timer.h"
+#include "esp_err.h"
 
 IrrigationController::IrrigationController(FlowMeter& flowMeter, WaterUsage& waterUsage)
     : flowMeter_(flowMeter),
@@ -17,8 +18,6 @@ IrrigationController::IrrigationController(FlowMeter& flowMeter, WaterUsage& wat
     requestQueue_ = xQueueCreate(10, sizeof(IrrigationRequest));
     configASSERT(requestQueue_ != nullptr);
     configure_valves();
-    waterUsage_.load_totals();
-    transition_to(new IdleState());
 }
 
 void irrigation_task(void *arg) 
@@ -33,6 +32,10 @@ void irrigation_task(void *arg)
 
 void IrrigationController::start()
 {
+    waterUsage_.load_totals();
+    close_all_valves();
+    transition_to(new IdleState());
+    ESP_ERROR_CHECK(gpio_isr_handler_add(HardwareConfig::FLOW_METER_PIN, FlowMeter::isrHandler, &flowMeter_));
     BaseType_t task_result = xTaskCreate(irrigation_task, "irrigation", 4096, this, 3, nullptr);
     configASSERT(task_result == pdPASS);
 }
@@ -51,7 +54,9 @@ void IrrigationController::update()
     waterUsedDelta_ml_ = flowMeter_.update();
     state_->update();
     if (eventListener_ != nullptr)
+    {
         eventListener_->on_measurements_updated();
+    }
 }
 
 void IrrigationController::open_valve(uint8_t zone)
