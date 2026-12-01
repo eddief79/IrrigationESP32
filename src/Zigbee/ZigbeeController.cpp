@@ -9,6 +9,7 @@
 #include "ezbee/zcl/cluster/custom.h"
 
 constexpr char TAG[] = "IRRIGATION_ZIGBEE";
+constexpr EventBits_t ZIGBEE_READY_BIT = BIT0;
 constexpr uint8_t FIRST_ENDPOINT = 1;
 constexpr uint32_t ALL_ZIGBEE_CHANNELS = 0x07FFF800U;
 constexpr uint16_t IRRIGATION_MEASUREMENTS_CLUSTER_ID = 0xFC00;
@@ -60,7 +61,7 @@ void ZigbeeController::initialize_zigbee()
     ESP_ERROR_CHECK(ezb_app_signal_add_handler(zigbee_app_signal_handler));
     ESP_ERROR_CHECK(create_zone_endpoints());
     ESP_ERROR_CHECK(esp_zigbee_start(false));
-    esp_zigbee_launch_mainloop();
+    ESP_ERROR_CHECK(esp_zigbee_launch_mainloop());
     vTaskDelete(taskHandle_);
 }
 
@@ -153,6 +154,7 @@ bool ZigbeeController::handle_zigbee_app_signal(const ezb_app_signal_t *signal)
         case EZB_ZDO_SIGNAL_SKIP_STARTUP:
             ESP_LOGI(TAG, "Initializing Zigbee stack");
             ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_INITIALIZATION);
+            xEventGroupSetBits(readiness_event_, ZIGBEE_READY_BIT);
             break;
 
         case EZB_BDB_SIGNAL_DEVICE_FIRST_START:
@@ -298,8 +300,10 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
 ZigbeeController* ZigbeeController::instance_ = nullptr;
 
 ZigbeeController::ZigbeeController(IrrigationController &controller)
-    : irigationController_(controller)
+    : irigationController_(controller),
+      readiness_event_(xEventGroupCreate())
 {
+    configASSERT(readiness_event_ != nullptr);
     instance_ = this;
     irigationController_.set_event_listener(this);
 }
@@ -308,6 +312,11 @@ void ZigbeeController::start()
 {
     BaseType_t result = xTaskCreate(task_entry, "zigbee", 8192, this, 5, &taskHandle_);
     configASSERT(result == pdPASS);
+}
+
+void ZigbeeController::wait_until_ready()
+{
+    xEventGroupWaitBits(readiness_event_, ZIGBEE_READY_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
 }
 
 void ZigbeeController::on_request_rejected(const IrrigationRequest &request)

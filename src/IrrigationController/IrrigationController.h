@@ -20,12 +20,14 @@ class IrrigationController
         IrrigationEventListener* eventListener_ = nullptr;
         Valve* valves_;
         QueueHandle_t requestQueue_;
+        bool initialized_ = false;
         uint64_t waterUsedDelta_ml_ = 0;
         int64_t wateringStartTimeUs_ = 0;
         void configure_valves();
         
     public:
         IrrigationController(FlowMeter& flowMeter, WaterUsage& waterUsage);
+        void initialize();
         void start();
         void transition_to(StateBase *state);
         void update();

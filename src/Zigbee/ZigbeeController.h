@@ -6,6 +6,7 @@
 #include "ezbee/zcl/cluster/on_off_desc.h"
 #include "ezbee/zcl/zcl_common.h"
 #include "esp_zigbee.h"
+#include "freertos/event_groups.h"
 #include "IrrigationController/IrrigationEventListener.h"
 
 class IrrigationController;
@@ -17,6 +18,7 @@ class ZigbeeController : public IrrigationEventListener
         IrrigationController& irigationController_;
         TaskHandle_t taskHandle_;   
         TimerHandle_t steering_retry_timer = nullptr;
+        EventGroupHandle_t readiness_event_;
 
         static void task_entry(void *pvParameters);
         static void retry_network_steering(TimerHandle_t);
@@ -33,6 +35,7 @@ class ZigbeeController : public IrrigationEventListener
     public:
         ZigbeeController(IrrigationController& controller);
         void start();
+        void wait_until_ready();
         void on_request_rejected(const IrrigationRequest& request) override;
         void on_error(uint8_t error_code, uint8_t zone) override;
         void on_watering_started(uint8_t zone) override;

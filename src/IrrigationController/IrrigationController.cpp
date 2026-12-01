@@ -30,12 +30,20 @@ void irrigation_task(void *arg)
     }
 }
 
-void IrrigationController::start()
+void IrrigationController::initialize()
 {
+    configASSERT(!initialized_);
     waterUsage_.load_totals();
     close_all_valves();
     transition_to(new IdleState());
     ESP_ERROR_CHECK(gpio_isr_handler_add(HardwareConfig::FLOW_METER_PIN, FlowMeter::isrHandler, &flowMeter_));
+    initialized_ = true;
+}
+
+void IrrigationController::start()
+{
+    configASSERT(initialized_);
+    configASSERT(eventListener_ != nullptr);
     BaseType_t task_result = xTaskCreate(irrigation_task, "irrigation", 4096, this, 3, nullptr);
     configASSERT(task_result == pdPASS);
 }
