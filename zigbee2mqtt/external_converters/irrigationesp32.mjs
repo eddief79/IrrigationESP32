@@ -2,6 +2,7 @@ import {Zcl} from "zigbee-herdsman";
 import * as m from "zigbee-herdsman-converters/lib/modernExtend";
 
 const endpoints = {
+    device: 7,
     zone_1: 1,
     zone_2: 2,
     zone_3: 3,
@@ -9,6 +10,8 @@ const endpoints = {
     zone_5: 5,
     zone_6: 6,
 };
+
+const zoneEndpoints = Object.keys(endpoints).filter((endpoint) => endpoint.startsWith("zone_"));
 
 const irrigationErrors = {
     no_error: 0,
@@ -26,22 +29,51 @@ export default {
     model: "IrrigationESP32-6Z",
     vendor: "Open Irrigation",
     description: "Six-zone irrigation controller",
+    fromZigbee: [
+        {
+            cluster: "irrigationZoneMeasurements",
+            type: ["commandCycleCompleted"],
+            convert: (model, msg) => ({
+                action: "cycle_completed",
+                zone: msg.endpoint.ID,
+                duration_s: msg.data.duration_s,
+                volume_l: msg.data.volume_l,
+            }),
+        },
+    ],
     extend: [
         m.deviceEndpoints({endpoints}),
-        m.onOff({endpointNames: Object.keys(endpoints), powerOnBehavior: false}),
+        m.onOff({endpointNames: zoneEndpoints, powerOnBehavior: false}),
         m.deviceAddCustomCluster("irrigationMeasurements", {
             name: "irrigationMeasurements",
             ID: 0xFC00,
             attributes: {
                 flowRate: {name: "flowRate", ID: 0x0000, type: Zcl.DataType.SINGLE},
                 totalVolumeL: {name: "totalVolumeL", ID: 0x0001, type: Zcl.DataType.SINGLE},
-                zoneVolumeL: {name: "zoneVolumeL", ID: 0x0002, type: Zcl.DataType.SINGLE},
-                lastCycleVolumeL: {name: "lastCycleVolumeL", ID: 0x0003, type: Zcl.DataType.SINGLE},
                 errorCode: {name: "errorCode", ID: 0x0004, type: Zcl.DataType.ENUM8},
             },
             commands: {},
             commandsResponse: {},
         }),
+        m.deviceAddCustomCluster("irrigationZoneMeasurements", {
+            name: "irrigationZoneMeasurements",
+            ID: 0xFC01,
+            attributes: {
+                zoneVolumeL: {name: "zoneVolumeL", ID: 0x0002, type: Zcl.DataType.SINGLE},
+            },
+            commands: {},
+            commandsResponse: {
+                cycleCompleted: {
+                    name: "cycleCompleted",
+                    ID: 0x00,
+                    parameters: [
+                        {name: "duration_s", type: Zcl.DataType.UINT32},
+                        {name: "volume_l", type: Zcl.DataType.SINGLE},
+                    ],
+                },
+            },
+        }),
+        m.action(["cycle_completed"]),
         m.numeric({
             name: "flow_rate",
             cluster: "irrigationMeasurements",
@@ -50,7 +82,6 @@ export default {
             unit: "L/min",
             access: "STATE_GET",
             reporting: {min: 1, max: 60, change: 0.05},
-            endpointNames: Object.keys(endpoints),
         }),
         m.numeric({
             name: "total_volume_l",
@@ -60,39 +91,25 @@ export default {
             unit: "L",
             access: "STATE_GET",
             reporting: {min: 1, max: 3600, change: 0.1},
-            endpointNames: Object.keys(endpoints),
         }),
         m.numeric({
             name: "zone_volume_l",
-            cluster: "irrigationMeasurements",
+            cluster: "irrigationZoneMeasurements",
             attribute: "zoneVolumeL",
             description: "Cumulative water volume for this zone",
             unit: "L",
             access: "STATE_GET",
             reporting: {min: 1, max: 3600, change: 0.1},
-            endpointNames: Object.keys(endpoints),
+            endpointNames: zoneEndpoints,
         }),
-        m.numeric({
-            name: "last_cycle_volume_l",
+        m.enumLookup({
+            name: "irrigation_error",
             cluster: "irrigationMeasurements",
-            attribute: "lastCycleVolumeL",
-            description: "Water volume used during the latest watering cycle",
-            unit: "L",
+            attribute: "errorCode",
+            description: "Most recent irrigation error",
+            lookup: irrigationErrors,
             access: "STATE_GET",
-            reporting: {min: 0, max: 3600, change: 0.001},
-            endpointNames: Object.keys(endpoints),
+            reporting: {min: 0, max: 3600, change: 1},
         }),
-        ...Object.keys(endpoints).map((endpointName) =>
-            m.enumLookup({
-                name: "irrigation_error",
-                cluster: "irrigationMeasurements",
-                attribute: "errorCode",
-                description: "Most recent irrigation error",
-                lookup: irrigationErrors,
-                access: "STATE_GET",
-                reporting: {min: 0, max: 3600, change: 1},
-                endpointName,
-            }),
-        ),
     ],
 };

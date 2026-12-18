@@ -6,20 +6,47 @@
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "GeneralConfig.h"
+#include <cstring>
 #include "ezbee/zcl/cluster/custom.h"
 
 constexpr char TAG[] = "IRRIGATION_ZIGBEE";
 constexpr EventBits_t ZIGBEE_READY_BIT = BIT0;
 constexpr uint8_t FIRST_ENDPOINT = 1;
+constexpr uint8_t DEVICE_ENDPOINT = FIRST_ENDPOINT + GeneralConfig::ZONE_COUNT;
 constexpr uint32_t ALL_ZIGBEE_CHANNELS = 0x07FFF800U;
 constexpr uint16_t IRRIGATION_MEASUREMENTS_CLUSTER_ID = 0xFC00;
+constexpr uint16_t IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID = 0xFC01;
 constexpr uint16_t FLOW_RATE_ATTRIBUTE_ID = 0x0000;
 constexpr uint16_t TOTAL_VOLUME_ATTRIBUTE_ID = 0x0001;
 constexpr uint16_t ZONE_VOLUME_ATTRIBUTE_ID = 0x0002;
-constexpr uint16_t LAST_CYCLE_VOLUME_ATTRIBUTE_ID = 0x0003;
 constexpr uint16_t ERROR_CODE_ATTRIBUTE_ID = 0x0004;
+constexpr uint8_t CYCLE_COMPLETED_COMMAND_ID = 0x00;
+constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 constexpr char MANUFACTURER[] = "\x0f" "Open Irrigation";
 constexpr char MODEL[] = "\x0f" "IrrigationESP32";
+
+namespace
+{
+    float initial_flow_rate = 0.0f;
+    float initial_total_volume_l = 0.0f;
+    float initial_zone_volume_l[GeneralConfig::ZONE_COUNT]{};
+    uint8_t initial_error_code = 0;
+
+    void write_uint32_little_endian(uint8_t* output, uint32_t value)
+    {
+        output[0] = static_cast<uint8_t>(value);
+        output[1] = static_cast<uint8_t>(value >> 8);
+        output[2] = static_cast<uint8_t>(value >> 16);
+        output[3] = static_cast<uint8_t>(value >> 24);
+    }
+
+    void write_float_little_endian(uint8_t* output, float value)
+    {
+        uint32_t bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        write_uint32_little_endian(output, bits);
+    }
+}
 
 void ZigbeeController::task_entry(void *pvParameters)
 {
@@ -99,50 +126,61 @@ void ZigbeeController::set_zigbee_zone_state(uint8_t zone, bool on)
         ESP_LOGW(TAG, "Failed updating zone %u state (status 0x%02x)", zone + 1, status);
 }
 
-void ZigbeeController::set_zigbee_zone_cycle_volume(uint8_t zone, float liters)
+void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t duration_s, float volume_l)
 {
     if (zone >= GeneralConfig::ZONE_COUNT)
         return;
 
-    const uint8_t endpoint = FIRST_ENDPOINT + zone;
+    uint8_t payload[8] = {};
+    write_uint32_little_endian(&payload[0], duration_s);
+    write_float_little_endian(&payload[4], volume_l);
+
+    ezb_address_t coordinator_address{};
+    coordinator_address.addr_mode = EZB_ADDR_MODE_SHORT;
+    coordinator_address.u.short_addr = 0x0000;
+
+    const ezb_zcl_custom_cluster_cmd_t command = {
+        .cmd_ctrl = {
+            .dst_addr = coordinator_address,
+            .dst_ep = COORDINATOR_ENDPOINT,
+            .src_ep = static_cast<uint8_t>(FIRST_ENDPOINT + zone),
+            .cluster_id = IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID,
+            .manuf_code = EZB_ZCL_STD_MANUF_CODE,
+            .fc = {
+                .manuf_specific = 0,
+                .direction = 1,
+                .dis_default_rsp = 0,
+            },
+            .cnf_ctx = {},
+        },
+        .cmd_id = CYCLE_COMPLETED_COMMAND_ID,
+        .data_length = sizeof(payload),
+        .data = payload,
+    };
+
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    const ezb_err_t status = ezb_zcl_custom_cluster_cmd_req(&command);
+    esp_zigbee_lock_release();
+
+    if (status != ESP_OK)
+        ESP_LOGW(TAG, "Failed sending cycle-completed event for zone %u (status 0x%x)", zone + 1, status);
+}
+
+void ZigbeeController::set_zigbee_error_code(uint8_t error_code)
+{
     esp_zigbee_lock_acquire(portMAX_DELAY);
     const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
-        endpoint,
+        DEVICE_ENDPOINT,
         IRRIGATION_MEASUREMENTS_CLUSTER_ID,
         EZB_ZCL_CLUSTER_SERVER,
-        LAST_CYCLE_VOLUME_ATTRIBUTE_ID,
+        ERROR_CODE_ATTRIBUTE_ID,
         EZB_ZCL_STD_MANUF_CODE,
-        &liters,
-        false
-    );
+        &error_code,
+        false);
     esp_zigbee_lock_release();
 
     if (status != EZB_ZCL_STATUS_SUCCESS)
-        ESP_LOGW(TAG, "Failed updating zone %u cycle volume (status 0x%02x)", zone + 1, status);
-}
-
-void ZigbeeController::set_zigbee_error_code(uint8_t error_code, uint8_t zone)
-{
-    esp_zigbee_lock_acquire(portMAX_DELAY);
-    for (uint8_t zone_index = 0; zone_index < GeneralConfig::ZONE_COUNT; ++zone_index)
-    {
-        if (zone < GeneralConfig::ZONE_COUNT && zone_index != zone)
-            continue;
-
-        const uint8_t endpoint = FIRST_ENDPOINT + zone_index;
-        const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
-            endpoint,
-            IRRIGATION_MEASUREMENTS_CLUSTER_ID,
-            EZB_ZCL_CLUSTER_SERVER,
-            ERROR_CODE_ATTRIBUTE_ID,
-            EZB_ZCL_STD_MANUF_CODE,
-            &error_code,
-            false);
-
-        if (status != EZB_ZCL_STATUS_SUCCESS)
-            ESP_LOGW(TAG, "Failed updating irrigation error on endpoint %u (status 0x%02x)", endpoint, status);
-    }
-    esp_zigbee_lock_release();
+        ESP_LOGW(TAG, "Failed updating irrigation error (status 0x%02x)", status);
 }
 
 bool ZigbeeController::handle_zigbee_app_signal(const ezb_app_signal_t *signal)
@@ -200,7 +238,7 @@ esp_err_t ZigbeeController::create_zone_endpoints()
     {
         ezb_zcl_basic_cluster_server_config_t basic_config = {
             .zcl_version = EZB_ZCL_BASIC_ZCL_VERSION_DEFAULT_VALUE,
-            .power_source = EZB_ZCL_BASIC_POWER_SOURCE_DEFAULT_VALUE,
+            .power_source = EZB_ZCL_BASIC_POWER_SOURCE_BATTERY,
         };
 
         ezb_zcl_identify_cluster_server_config_t identify_config = {
@@ -208,8 +246,8 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         };
 
         ezb_zcl_on_off_cluster_server_config_t on_off_config = {.on_off = false};
-        ezb_zcl_custom_cluster_config_t measurements_config = {
-            .cluster_id = IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+        ezb_zcl_custom_cluster_config_t zone_measurements_config = {
+            .cluster_id = IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID,
             .init_func = nullptr,
             .deinit_func = nullptr,
         };
@@ -217,30 +255,19 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         ezb_zcl_cluster_desc_t basic = ezb_zcl_basic_create_cluster_desc(&basic_config, EZB_ZCL_CLUSTER_SERVER);
         ezb_zcl_cluster_desc_t identify = ezb_zcl_identify_create_cluster_desc(&identify_config, EZB_ZCL_CLUSTER_SERVER);
         ezb_zcl_cluster_desc_t on_off = ezb_zcl_on_off_create_cluster_desc(&on_off_config, EZB_ZCL_CLUSTER_SERVER);
-        ezb_zcl_cluster_desc_t measurements = ezb_zcl_custom_create_cluster_desc(&measurements_config, EZB_ZCL_CLUSTER_SERVER);
+        ezb_zcl_cluster_desc_t zone_measurements = ezb_zcl_custom_create_cluster_desc(
+            &zone_measurements_config, EZB_ZCL_CLUSTER_SERVER);
 
-        if (basic == nullptr || identify == nullptr || on_off == nullptr || measurements == nullptr)
+        if (basic == nullptr || identify == nullptr || on_off == nullptr || zone_measurements == nullptr)
             return ESP_FAIL;
 
         ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, MANUFACTURER));
         ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MODEL_IDENTIFIER_ID, MODEL));
 
-        float flow_rate = 0.0f;
-        float total_volume_l = 0.0f;
-        float zone_volume_l = 0.0f;
-        float last_cycle_volume_l = 0.0f;
-        uint8_t error_code = 0;
         constexpr uint8_t READABLE_REPORTABLE = EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING;
         ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
-            measurements, FLOW_RATE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &flow_rate));
-        ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
-            measurements, TOTAL_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &total_volume_l));
-        ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
-            measurements, ZONE_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &zone_volume_l));
-        ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
-            measurements, LAST_CYCLE_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &last_cycle_volume_l));
-        ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
-            measurements, ERROR_CODE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &error_code));
+            zone_measurements, ZONE_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE,
+            &initial_zone_volume_l[zone]));
 
         const uint8_t endpoint_id = FIRST_ENDPOINT + zone;
         const ezb_af_ep_config_t endpoint_config = {
@@ -259,9 +286,57 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(endpoint, basic));
         ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(endpoint, identify));
         ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(endpoint, on_off));
-        ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(endpoint, measurements));
+        ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(endpoint, zone_measurements));
         ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(device, endpoint));
     }
+
+    ezb_zcl_basic_cluster_server_config_t basic_config = {
+        .zcl_version = EZB_ZCL_BASIC_ZCL_VERSION_DEFAULT_VALUE,
+        .power_source = EZB_ZCL_BASIC_POWER_SOURCE_DEFAULT_VALUE,
+    };
+    ezb_zcl_identify_cluster_server_config_t identify_config = {
+        .identify_time = EZB_ZCL_IDENTIFY_IDENTIFY_TIME_DEFAULT_VALUE,
+    };
+    ezb_zcl_custom_cluster_config_t measurements_config = {
+        .cluster_id = IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+        .init_func = nullptr,
+        .deinit_func = nullptr,
+    };
+
+    ezb_zcl_cluster_desc_t basic = ezb_zcl_basic_create_cluster_desc(&basic_config, EZB_ZCL_CLUSTER_SERVER);
+    ezb_zcl_cluster_desc_t identify = ezb_zcl_identify_create_cluster_desc(&identify_config, EZB_ZCL_CLUSTER_SERVER);
+    ezb_zcl_cluster_desc_t measurements = ezb_zcl_custom_create_cluster_desc(
+        &measurements_config, EZB_ZCL_CLUSTER_SERVER);
+
+    if (basic == nullptr || identify == nullptr || measurements == nullptr)
+        return ESP_FAIL;
+
+    ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, MANUFACTURER));
+    ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MODEL_IDENTIFIER_ID, MODEL));
+
+    constexpr uint8_t READABLE_REPORTABLE = EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING;
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        measurements, FLOW_RATE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &initial_flow_rate));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        measurements, TOTAL_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &initial_total_volume_l));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        measurements, ERROR_CODE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &initial_error_code));
+
+    const ezb_af_ep_config_t device_endpoint_config = {
+        .ep_id = DEVICE_ENDPOINT,
+        .app_profile_id = EZB_AF_HA_PROFILE_ID,
+        .app_device_id = EZB_ZHA_SIMPLE_SENSOR_DEVICE_ID,
+        .app_device_version = 0,
+        .reserved = {},
+    };
+    ezb_af_ep_desc_t device_endpoint = ezb_af_create_endpoint_desc(&device_endpoint_config);
+    if (device_endpoint == nullptr)
+        return ESP_FAIL;
+
+    ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, basic));
+    ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, identify));
+    ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, measurements));
+    ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(device, device_endpoint));
 
     ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
     ezb_zcl_core_action_handler_register(zigbee_action_handler);
@@ -323,21 +398,21 @@ void ZigbeeController::on_request_rejected(const IrrigationRequest &request)
 {
 }
 
-void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)
+void ZigbeeController::on_error(uint8_t error_code, uint8_t)
 {
-    set_zigbee_error_code(error_code, zone);
+    set_zigbee_error_code(error_code);
 }
 
 void ZigbeeController::on_watering_started(uint8_t zone)
 {
     set_zigbee_zone_state(zone, true);
-    set_zigbee_zone_cycle_volume(zone, 0.0f);
 }
 
 void ZigbeeController::on_watering_completed(uint8_t zone, float liters)
 {
     set_zigbee_zone_state(zone, false);
-    set_zigbee_zone_cycle_volume(zone, liters);
+    const uint32_t duration_s = static_cast<uint32_t>(irigationController_.get_watering_elapsed_seconds());
+    send_zigbee_cycle_completed(zone, duration_s, liters);
 }
 
 void ZigbeeController::on_measurements_updated()
@@ -346,35 +421,45 @@ void ZigbeeController::on_measurements_updated()
     float total_volume_l = static_cast<float>(irigationController_.get_water_usage().get_total_volume_ml()) / 1000.0f;
 
     esp_zigbee_lock_acquire(portMAX_DELAY);
+    const struct
+    {
+        uint16_t id;
+        void *value;
+    } global_attributes[] = {
+        {FLOW_RATE_ATTRIBUTE_ID, &flow_rate},
+        {TOTAL_VOLUME_ATTRIBUTE_ID, &total_volume_l},
+    };
+
+    for (const auto& attribute : global_attributes)
+    {
+        const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
+            DEVICE_ENDPOINT,
+            IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+            EZB_ZCL_CLUSTER_SERVER,
+            attribute.id,
+            EZB_ZCL_STD_MANUF_CODE,
+            attribute.value,
+            false);
+
+        if (status != EZB_ZCL_STATUS_SUCCESS)
+            ESP_LOGW(TAG, "Failed updating device measurement 0x%04x (status 0x%02x)", attribute.id, status);
+    }
+
     for (uint8_t zone = 0; zone < GeneralConfig::ZONE_COUNT; ++zone)
     {
         const uint8_t endpoint = FIRST_ENDPOINT + zone;
         float zone_volume_l = static_cast<float>(irigationController_.get_water_usage().get_zone_volume_ml(zone)) / 1000.0f;
-        const struct
-        {
-            uint16_t id;
-            void *value;
-        } attributes[] = {
-            {FLOW_RATE_ATTRIBUTE_ID, &flow_rate},
-            {TOTAL_VOLUME_ATTRIBUTE_ID, &total_volume_l},
-            {ZONE_VOLUME_ATTRIBUTE_ID, &zone_volume_l},
-        };
+        const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
+            endpoint,
+            IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID,
+            EZB_ZCL_CLUSTER_SERVER,
+            ZONE_VOLUME_ATTRIBUTE_ID,
+            EZB_ZCL_STD_MANUF_CODE,
+            &zone_volume_l,
+            false);
 
-        for (const auto& attribute : attributes)
-        {
-            const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
-                endpoint,
-                IRRIGATION_MEASUREMENTS_CLUSTER_ID,
-                EZB_ZCL_CLUSTER_SERVER,
-                attribute.id,
-                EZB_ZCL_STD_MANUF_CODE,
-                attribute.value,
-                false);
-
-            if (status != EZB_ZCL_STATUS_SUCCESS)
-                ESP_LOGW(TAG, "Failed updating measurement 0x%04x on endpoint %u (status 0x%02x)",
-                         attribute.id, endpoint, status);
-        }
+        if (status != EZB_ZCL_STATUS_SUCCESS)
+            ESP_LOGW(TAG, "Failed updating zone %u volume (status 0x%02x)", zone + 1, status);
     }
     esp_zigbee_lock_release();
 }
