@@ -1,30 +1,50 @@
 #pragma once
 #include "cstdint"
 
-namespace GeneralConfig
+class GeneralConfig
 {
-    /// @brief The number of zones in the irrigation system.
-    constexpr uint8_t ZONE_COUNT = 6;
+    private:
+        uint16_t version_ = CURRENT_CONFIG_VERSION;
+        uint8_t activeZoneCount_ = 6;
+        uint8_t flowCheckDelaySeconds_ = 3;
+        uint8_t errorRecoveryClearSeconds_ = 3;
+        uint32_t maxWateringDurationSeconds_ = 60 * 60;
+        float maxWateringVolumeLiters_ = 100.0f;
+        float zeroFlowRateThreshold_ = 0.1f;
+        float minWateringFlowRateThreshold_ = 0.5f;
+        float flowMeterPulsesPerLiter_ = 660.0f;
 
-    /// @brief The number of seconds to wait before checking for water flow in the Idle and watering states.
-    /// This allows the flow to stabilize and reduces the chance of raising false errors.
-    constexpr uint8_t FLOW_CHECK_DELAY_SECONDS = 3;
+    public:
+        static constexpr uint16_t CURRENT_CONFIG_VERSION = 1;
 
-    /// @brief Time flow must remain below the idle threshold before clearing an error state.
-    constexpr uint8_t ERROR_RECOVERY_CLEAR_SECONDS = 3;
+        /// Returns the version of the configuration format loaded from NVS.
+        uint16_t configVersion() const;
 
-    /// @brief Maximum watering cycle duration before entering the error state.
-    constexpr uint32_t MAX_WATERING_DURATION_SECONDS = 60 * 60;
+        /// Returns the number of active zones in the irrigation system.
+        uint8_t activeZoneCount() const;
 
-    /// @brief Maximum watering cycle volume before entering the error state.
-    constexpr float MAX_WATERING_VOLUME_LITERS = 100.0f;
+        /// Returns the number of seconds to wait before checking for water flow in the 'Idle' and 'Watering' states.
+        /// This allows the flow to stabilize and reduces the chance of raising false errors.
+        uint8_t flowCheckDelaySeconds() const;
 
-    /// @brief The flow rate threshold, in liters per minute, below which the flow is considered to be zero.
-    constexpr float ZERO_FLOW_RATE_THRESHOLD = 0.1f;
+        /// Returns the number of seconds the flow must remain below the idle threshold before clearing an error state.
+        uint8_t errorRecoveryClearSeconds() const;
 
-    /// @brief The flow rate threshold, in liters per minute, below which the flow is considered too low for effective watering.
-    constexpr float MIN_WATERING_FLOW_RATE_THRESHOLD = 0.5f;
+        /// Returns the maximum duration for a watering cycle before entering the error state.
+        uint32_t maxWateringDurationSeconds() const;
 
-    /// @brief The number of pulses the flow meter generates per liter of water.
-    constexpr float FLOW_METER_PULSES_PER_LITER = 660.0f;
-}
+        /// Returns the maximum volume for a watering cycle before entering the error state.
+        float maxWateringVolumeLiters() const;
+
+        /// Returns the flow rate threshold, in liters per minute, below which the flow is considered to be zero.
+        float zeroFlowRateThreshold() const;
+
+        /// Returns the flow rate threshold, in liters per minute, below which the flow is considered too low for effective watering.
+        float minWateringFlowRateThreshold() const;
+
+        /// Returns the number of pulses the flow meter generates per liter of water.
+        float flowMeterPulsesPerLiter() const;
+
+        void load_config();
+        void save_config();
+};

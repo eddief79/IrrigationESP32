@@ -35,11 +35,11 @@ void WateringState::update()
         return;
 
     // Allow a few seconds for the flow to stabilize before throwing an error.
-    if (delay_ < GeneralConfig::FLOW_CHECK_DELAY_SECONDS) 
+    if (delay_ < controller_->get_config().flowCheckDelaySeconds()) 
         ++delay_;
     
-    if (delay_ >= GeneralConfig::FLOW_CHECK_DELAY_SECONDS 
-        && controller_->get_flow_meter().getFlowRate() < GeneralConfig::MIN_WATERING_FLOW_RATE_THRESHOLD)
+    if (delay_ >= controller_->get_config().flowCheckDelaySeconds() 
+        && controller_->get_flow_meter().getFlowRate() < controller_->get_config().minWateringFlowRateThreshold())
     {
         controller_->transition_to(new ErrorState(
             "No water flow detected in Watering state.", IrrigationErrorCode::NoWaterFlow, valve_index_));
@@ -48,14 +48,14 @@ void WateringState::update()
 
 bool WateringState::check_watering_limits()
 {
-    if (controller_->get_watering_elapsed_seconds() > GeneralConfig::MAX_WATERING_DURATION_SECONDS)
+    if (controller_->get_watering_elapsed_seconds() > controller_->get_config().maxWateringDurationSeconds())
     {
         controller_->transition_to(new ErrorState(
             "Watering cycle exceeded the maximum duration.", IrrigationErrorCode::MaximumDurationExceeded, valve_index_));
         return true;
     }
 
-    if (controller_->get_water_usage().get_current_cycle_total_l() > GeneralConfig::MAX_WATERING_VOLUME_LITERS)
+    if (controller_->get_water_usage().get_current_cycle_total_l() > controller_->get_config().maxWateringVolumeLiters())
     {
         controller_->transition_to(new ErrorState(
             "Watering cycle exceeded the maximum volume.", IrrigationErrorCode::MaximumVolumeExceeded, valve_index_));

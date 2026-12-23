@@ -8,14 +8,18 @@
 #include "esp_zigbee.h"
 #include "freertos/event_groups.h"
 #include "IrrigationController/IrrigationEventListener.h"
+#include <vector>
 
 class IrrigationController;
+class GeneralConfig;
 
 class ZigbeeController : public IrrigationEventListener
 {
     private:
         static ZigbeeController* instance_;
+        const GeneralConfig& config_;
         IrrigationController& irigationController_;
+        std::vector<float> initial_zone_volume_l_;
         TaskHandle_t taskHandle_;   
         TimerHandle_t steering_retry_timer = nullptr;
         EventGroupHandle_t readiness_event_;
@@ -33,7 +37,7 @@ class ZigbeeController : public IrrigationEventListener
         void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
 
     public:
-        ZigbeeController(IrrigationController& controller);
+        ZigbeeController(const GeneralConfig& config, IrrigationController& controller);
         void start();
         void wait_until_ready();
         void on_request_rejected(const IrrigationRequest& request) override;

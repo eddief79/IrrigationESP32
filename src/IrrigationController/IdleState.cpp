@@ -16,11 +16,11 @@ void IdleState::update()
         return;
 
     // Allow a few seconds for the flow to stabilize before throwing an error.
-    if (delay_ < GeneralConfig::FLOW_CHECK_DELAY_SECONDS) 
+    if (delay_ < controller_->get_config().flowCheckDelaySeconds()) 
         ++delay_;
 
-    if (delay_ >= GeneralConfig::FLOW_CHECK_DELAY_SECONDS 
-        && controller_->get_flow_meter().getFlowRate() > GeneralConfig::ZERO_FLOW_RATE_THRESHOLD)
+    if (delay_ >= controller_->get_config().flowCheckDelaySeconds() 
+        && controller_->get_flow_meter().getFlowRate() > controller_->get_config().zeroFlowRateThreshold())
     {
         controller_->transition_to(new ErrorState(
             "Water flow detected in Idle state. All valves should be closed.",

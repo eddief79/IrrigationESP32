@@ -5,17 +5,19 @@
 #include "soc/gpio_num.h"
 #include "esp_err.h"
 
+class GeneralConfig;
+
 class FlowMeter
 {
     public:
-        FlowMeter();
-        FlowMeter(gpio_num_t pin);
+        FlowMeter(gpio_num_t pin, const GeneralConfig& config);
         static void IRAM_ATTR isrHandler(void* arg);
         uint64_t update();
         float getFlowRate() const;
 
     private:    
         gpio_num_t pin_;
+        const GeneralConfig& config_;
         static constexpr uint64_t MILLILITERS_PER_LITER = 1000;
         static constexpr uint32_t FLOW_FILTER_SHIFT = 3;
         static constexpr uint64_t NO_FLOW_TIMEOUT_US = 500000;

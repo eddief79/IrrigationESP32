@@ -2,6 +2,12 @@
 #include "nvs.h"
 #include "cmath"
 
+WaterUsage::WaterUsage(const GeneralConfig& config)
+    : config_(config),
+      zoneTotals_ml_(config.activeZoneCount(), 0)
+{
+}
+
 void WaterUsage::load_totals()
 {
     nvs_handle_t handle;
@@ -28,7 +34,7 @@ void WaterUsage::load_totals()
         ESP_ERROR_CHECK(err);
     }
 
-    for (size_t zone = 0; zone < GeneralConfig::ZONE_COUNT; ++zone)
+    for (size_t zone = 0; zone < config_.activeZoneCount(); ++zone)
     {
         snprintf(key, sizeof(key), "zone%zu", zone + 1);
         err = nvs_get_u64(handle, key, &zoneTotals_ml_[zone]);
@@ -55,7 +61,7 @@ void WaterUsage::save_totals()
     snprintf(key, sizeof(key), "total");
     ESP_ERROR_CHECK(nvs_set_u64(handle, key, totalVolume_ml_));
 
-    for (size_t zone = 0; zone < GeneralConfig::ZONE_COUNT; ++zone)
+    for (size_t zone = 0; zone < config_.activeZoneCount(); ++zone)
     {
         snprintf(key, sizeof(key), "zone%zu", zone + 1);
         ESP_ERROR_CHECK(nvs_set_u64(handle, key, zoneTotals_ml_[zone]));
@@ -67,7 +73,7 @@ void WaterUsage::save_totals()
 
 void WaterUsage::increment_total(uint8_t zone, uint64_t volume_ml)
 {
-    if (zone < GeneralConfig::ZONE_COUNT)
+    if (zone < config_.activeZoneCount())
     {
         zoneTotals_ml_[zone] += volume_ml;
         totalVolume_ml_ += volume_ml;
@@ -82,7 +88,7 @@ uint64_t WaterUsage::get_total_volume_ml()
 
 uint64_t WaterUsage::get_zone_volume_ml(uint8_t zone)
 {
-    if (zone < GeneralConfig::ZONE_COUNT)
+    if (zone < config_.activeZoneCount())
     {
         return zoneTotals_ml_[zone];
     }

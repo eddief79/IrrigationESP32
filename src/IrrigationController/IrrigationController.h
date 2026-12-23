@@ -6,19 +6,22 @@
 #include "IrrigationController/IrrigationEventListener.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "vector"
 
 class StateBase;
 class FlowMeter;
 class WaterUsage;
+class GeneralConfig;
 
 class IrrigationController
 {
     private:        
+        const GeneralConfig& config_;
         FlowMeter& flowMeter_;
         WaterUsage& waterUsage_;
         StateBase *state_;
         IrrigationEventListener* eventListener_ = nullptr;
-        Valve* valves_;
+        std::vector<Valve> valves_;
         QueueHandle_t requestQueue_;
         bool initialized_ = false;
         uint64_t waterUsedDelta_ml_ = 0;
@@ -26,7 +29,7 @@ class IrrigationController
         void configure_valves();
         
     public:
-        IrrigationController(FlowMeter& flowMeter, WaterUsage& waterUsage);
+        IrrigationController(const GeneralConfig& config, FlowMeter& flowMeter, WaterUsage& waterUsage);
         void initialize();
         void start();
         void transition_to(StateBase *state);
@@ -42,6 +45,7 @@ class IrrigationController
 
         void set_event_listener(IrrigationEventListener* listener);
         IrrigationEventListener* get_event_listener();
+        const GeneralConfig& get_config();
         FlowMeter& get_flow_meter();
         WaterUsage& get_water_usage();
 

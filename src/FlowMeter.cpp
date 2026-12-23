@@ -4,13 +4,10 @@
 #include "esp_timer.h"
 #include "GeneralConfig.h"
 
-FlowMeter::FlowMeter()
+FlowMeter::FlowMeter(gpio_num_t pin, const GeneralConfig& config)
+    : pin_(pin),
+      config_(config)
 {
-}
-
-FlowMeter::FlowMeter(gpio_num_t pin)
-{
-    pin_ = pin;
     configure_hardware();
 }
 
@@ -22,10 +19,7 @@ uint64_t FlowMeter::update()
 
     uint32_t pulses = pulseCount_ - lastPulseCount_;
     lastPulseCount_ = pulseCount_;
-    uint64_t volume_ml = 
-        static_cast<uint64_t>(pulses) 
-        * MILLILITERS_PER_LITER 
-        / GeneralConfig::FLOW_METER_PULSES_PER_LITER;
+    uint64_t volume_ml = static_cast<uint64_t>(pulses) * MILLILITERS_PER_LITER / config_.flowMeterPulsesPerLiter();
 
     // ---------------------------------------------------------
     // Instantaneous flow calculation
@@ -49,7 +43,7 @@ uint64_t FlowMeter::update()
     else
     {
         // Q = 60,000,000 / (pulses_per_liter × period_us)
-        flowRate_ = 60000000.0f / (GeneralConfig::FLOW_METER_PULSES_PER_LITER * static_cast<float>(filteredPeriodUs));
+        flowRate_ = 60000000.0f / (config_.flowMeterPulsesPerLiter() * static_cast<float>(filteredPeriodUs));
     }
 
     return volume_ml;

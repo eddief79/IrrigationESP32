@@ -22,10 +22,12 @@ extern "C" void app_main()
     
     ESP_ERROR_CHECK(gpio_install_isr_service(ESP_INTR_FLAG_IRAM));
 
-    static FlowMeter meter(HardwareConfig::FLOW_METER_PIN);
-    static WaterUsage water_usage;
-    static IrrigationController irrigation_controller(meter, water_usage);
-    static ZigbeeController zigbee_controller(irrigation_controller);
+    GeneralConfig config;
+    config.load_config();
+    static FlowMeter meter(HardwareConfig::FLOW_METER_PIN, config);
+    static WaterUsage water_usage(config);
+    static IrrigationController irrigation_controller(config, meter, water_usage);
+    static ZigbeeController zigbee_controller(config, irrigation_controller);
 
     //ESP_ERROR_CHECK(gpio_isr_handler_add(HardwareConfig::FLOW_METER_PIN, FlowMeter::isrHandler, &meter));
 

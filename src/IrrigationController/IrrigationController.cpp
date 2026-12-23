@@ -9,11 +9,17 @@
 #include "esp_timer.h"
 #include "esp_err.h"
 
-IrrigationController::IrrigationController(FlowMeter& flowMeter, WaterUsage& waterUsage)
-    : flowMeter_(flowMeter),
+IrrigationController::IrrigationController(const GeneralConfig& config, FlowMeter& flowMeter, WaterUsage& waterUsage)
+    : config_(config),
+      flowMeter_(flowMeter),
       waterUsage_(waterUsage),
       state_(nullptr),
-      valves_(new Valve[GeneralConfig::ZONE_COUNT])
+      valves_(
+          config_.activeZoneCount() < HardwareConfig::VALVE_CONFIGS.size()
+              ? config_.activeZoneCount()
+              : HardwareConfig::VALVE_CONFIGS.size(),
+          Valve()
+      )
 {
     requestQueue_ = xQueueCreate(10, sizeof(IrrigationRequest));
     configASSERT(requestQueue_ != nullptr);
@@ -79,7 +85,7 @@ void IrrigationController::close_valve(uint8_t zone)
 
 void IrrigationController::close_all_valves()
 {
-    for (uint8_t zone = 0; zone < GeneralConfig::ZONE_COUNT; ++zone)
+    for (uint8_t zone = 0; zone < config_.activeZoneCount(); ++zone)
     {
         valves_[zone].close();
     }
@@ -125,6 +131,11 @@ IrrigationEventListener *IrrigationController::get_event_listener()
     return eventListener_;
 }
 
+const GeneralConfig &IrrigationController::get_config()
+{
+    return config_;
+}
+
 FlowMeter &IrrigationController::get_flow_meter()
 {
     return flowMeter_;
@@ -156,40 +167,23 @@ uint64_t IrrigationController::get_watering_elapsed_seconds() const
 
 void IrrigationController::configure_valves()
 {
-    valves_[0] = Valve(
-        HardwareConfig::VALVE_1_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_1_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_1_DRIVER_ENABLE_PIN
-    );
-    valves_[1] = Valve(
-        HardwareConfig::VALVE_2_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_2_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_2_DRIVER_ENABLE_PIN
-    );
-    valves_[2] = Valve(
-        HardwareConfig::VALVE_3_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_3_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_3_DRIVER_ENABLE_PIN
-    );
-    valves_[3] = Valve(
-        HardwareConfig::VALVE_4_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_4_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_4_DRIVER_ENABLE_PIN
-    );
-    valves_[4] = Valve(
-        HardwareConfig::VALVE_5_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_5_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_5_DRIVER_ENABLE_PIN
-    );
-    valves_[5] = Valve(
-        HardwareConfig::VALVE_6_CONTROL_PIN_1, 
-        HardwareConfig::VALVE_6_CONTROL_PIN_2, 
-        HardwareConfig::VALVE_6_DRIVER_ENABLE_PIN
-    );
+    const uint8_t valveCount = config_.activeZoneCount() < HardwareConfig::VALVE_CONFIGS.size()
+        ? config_.activeZoneCount()
+        : static_cast<uint8_t>(HardwareConfig::VALVE_CONFIGS.size());
+
+    for (uint8_t zone = 0; zone < valveCount; ++zone)
+    {
+        const auto& pins = HardwareConfig::VALVE_CONFIGS[zone];
+        valves_[zone] = Valve(
+            pins.controlPin1,
+            pins.controlPin2,
+            pins.driverEnablePin
+        );
+    }
 }
 
 IrrigationController::~IrrigationController()
 {
     delete state_;
-    delete[] valves_;
+    valves_.clear();
 }

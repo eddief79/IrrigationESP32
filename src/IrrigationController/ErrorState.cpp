@@ -25,7 +25,7 @@ void ErrorState::on_enter()
 {
 	ESP_LOGE(TAG, "%s", error_message_.c_str());
 
-	if (active_zone_ < GeneralConfig::ZONE_COUNT)
+	if (active_zone_ < controller_->get_config().activeZoneCount())
 	{
 		controller_->close_valve(active_zone_);
 		controller_->get_water_usage().save_totals();
@@ -59,7 +59,7 @@ void ErrorState::update()
 
 void ErrorState::update_timer()
 {
-	if (controller_->get_flow_meter().getFlowRate() > GeneralConfig::ZERO_FLOW_RATE_THRESHOLD)
+	if (controller_->get_flow_meter().getFlowRate() >  controller_->get_config().zeroFlowRateThreshold())
 	{
 		flowClearStartTimeUs_ = 0;
 		flowClearTimerActive_ = false;
@@ -80,7 +80,7 @@ bool ErrorState::no_flow()
 	if (!flowClearTimerActive_)
 		return false;
 
-    const uint64_t clearDurationUs = static_cast<uint64_t>(GeneralConfig::ERROR_RECOVERY_CLEAR_SECONDS) * 1000000ULL;
+    const uint64_t clearDurationUs = static_cast<uint64_t>(controller_->get_config().errorRecoveryClearSeconds()) * 1000000ULL;
 	return nowUs_ - flowClearStartTimeUs_ >= static_cast<int64_t>(clearDurationUs);
 }
 
