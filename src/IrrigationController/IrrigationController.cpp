@@ -14,12 +14,7 @@ IrrigationController::IrrigationController(const GeneralConfig& config, FlowMete
       flowMeter_(flowMeter),
       waterUsage_(waterUsage),
       state_(nullptr),
-      valves_(
-          config_.activeZoneCount() < HardwareConfig::VALVE_CONFIGS.size()
-              ? config_.activeZoneCount()
-              : HardwareConfig::VALVE_CONFIGS.size(),
-          Valve()
-      )
+      valves_(HardwareConfig::VALVE_CONFIGS.size(), Valve())
 {
     requestQueue_ = xQueueCreate(10, sizeof(IrrigationRequest));
     configASSERT(requestQueue_ != nullptr);
@@ -85,7 +80,7 @@ void IrrigationController::close_valve(uint8_t zone)
 
 void IrrigationController::close_all_valves()
 {
-    for (uint8_t zone = 0; zone < config_.activeZoneCount(); ++zone)
+    for (uint8_t zone = 0; zone < HardwareConfig::VALVE_CONFIGS.size(); ++zone)
     {
         valves_[zone].close();
     }
@@ -167,11 +162,7 @@ uint64_t IrrigationController::get_watering_elapsed_seconds() const
 
 void IrrigationController::configure_valves()
 {
-    const uint8_t valveCount = config_.activeZoneCount() < HardwareConfig::VALVE_CONFIGS.size()
-        ? config_.activeZoneCount()
-        : static_cast<uint8_t>(HardwareConfig::VALVE_CONFIGS.size());
-
-    for (uint8_t zone = 0; zone < valveCount; ++zone)
+    for (uint8_t zone = 0; zone < HardwareConfig::VALVE_CONFIGS.size(); ++zone)
     {
         const auto& pins = HardwareConfig::VALVE_CONFIGS[zone];
         valves_[zone] = Valve(
