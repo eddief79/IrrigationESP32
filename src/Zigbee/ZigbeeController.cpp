@@ -3,10 +3,12 @@
 #include "freertos/timers.h"
 #include "Zigbee/ZigbeeController.h"
 #include "IrrigationController/IrrigationController.h"
+#include "IrrigationController/ErrorState.h"
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "GeneralConfig.h"
 #include <cstring>
+#include <cmath>
 #include "ezbee/zcl/cluster/custom.h"
 
 constexpr char TAG[] = "IRRIGATION_ZIGBEE";
@@ -16,10 +18,19 @@ constexpr uint8_t ZONE_COUNT = 6;
 constexpr uint32_t ALL_ZIGBEE_CHANNELS = 0x07FFF800U;
 constexpr uint16_t IRRIGATION_MEASUREMENTS_CLUSTER_ID = 0xFC00;
 constexpr uint16_t IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID = 0xFC01;
+constexpr uint16_t IRRIGATION_CONFIGURATION_CLUSTER_ID = 0xFC02;
 constexpr uint16_t FLOW_RATE_ATTRIBUTE_ID = 0x0000;
 constexpr uint16_t TOTAL_VOLUME_ATTRIBUTE_ID = 0x0001;
 constexpr uint16_t ZONE_VOLUME_ATTRIBUTE_ID = 0x0002;
 constexpr uint16_t ERROR_CODE_ATTRIBUTE_ID = 0x0004;
+constexpr uint16_t ACTIVE_ZONE_COUNT_ATTRIBUTE_ID = 0x0000;
+constexpr uint16_t FLOW_CHECK_DELAY_ATTRIBUTE_ID = 0x0001;
+constexpr uint16_t ERROR_RECOVERY_CLEAR_ATTRIBUTE_ID = 0x0002;
+constexpr uint16_t MAX_WATERING_DURATION_ATTRIBUTE_ID = 0x0003;
+constexpr uint16_t MAX_WATERING_VOLUME_ATTRIBUTE_ID = 0x0004;
+constexpr uint16_t ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0005;
+constexpr uint16_t MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0006;
+constexpr uint16_t FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID = 0x0007;
 constexpr uint8_t CYCLE_COMPLETED_COMMAND_ID = 0x00;
 constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 constexpr char MANUFACTURER[] = "\x0f" "Open Irrigation";
@@ -30,6 +41,14 @@ namespace
     float initial_flow_rate = 0.0f;
     float initial_total_volume_l = 0.0f;
     uint8_t initial_error_code = 0;
+    uint8_t initial_active_zone_count = 6;
+    uint8_t initial_flow_check_delay = 3;
+    uint8_t initial_error_recovery_clear = 3;
+    uint32_t initial_max_watering_duration = 60 * 60;
+    float initial_max_watering_volume = 100.0f;
+    float initial_zero_flow_threshold = 0.1f;
+    float initial_min_watering_flow_threshold = 0.5f;
+    uint16_t initial_flow_meter_pulses_per_liter = 660;
 
     void write_uint32_little_endian(uint8_t* output, uint32_t value)
     {
@@ -98,13 +117,122 @@ bool ZigbeeController::zigbee_app_signal_handler(const ezb_app_signal_t *signal)
 
 void ZigbeeController::zigbee_action_handler(ezb_zcl_core_action_callback_id_t callback_id, void *message)
 {
-    if (instance_ && callback_id == EZB_ZCL_CORE_SET_ATTR_VALUE_CB_ID)
-        instance_->handle_on_off_attribute(static_cast<ezb_zcl_set_attr_value_message_t*>(message));
+    if (!instance_ || callback_id != EZB_ZCL_CORE_SET_ATTR_VALUE_CB_ID)
+        return;
+
+    auto *attribute_message = static_cast<ezb_zcl_set_attr_value_message_t*>(message);
+    if (attribute_message == nullptr)
+        return;
+
+    if (attribute_message->info.cluster_id == EZB_ZCL_CLUSTER_ID_ON_OFF)
+        instance_->handle_on_off_attribute(attribute_message);
+}
+
+ezb_zcl_status_t ZigbeeController::check_configuration_attribute(uint16_t attr_id, uint8_t ep_id, void *value)
+{
+    if (instance_ == nullptr || ep_id != static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT) || value == nullptr)
+        return EZB_ZCL_STATUS_INVALID_VALUE;
+
+    switch (attr_id)
+    {
+        case ACTIVE_ZONE_COUNT_ATTRIBUTE_ID:
+            return *static_cast<const uint8_t*>(value) >= 1 &&
+                   *static_cast<const uint8_t*>(value) <= ZONE_COUNT
+                ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INVALID_VALUE;
+        case FLOW_CHECK_DELAY_ATTRIBUTE_ID:
+        case ERROR_RECOVERY_CLEAR_ATTRIBUTE_ID:
+            return EZB_ZCL_STATUS_SUCCESS;
+        case MAX_WATERING_DURATION_ATTRIBUTE_ID:
+            return *static_cast<const uint32_t*>(value) >= 1
+                ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INVALID_VALUE;
+        case FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID:
+            return *static_cast<const uint16_t*>(value) > 0
+                ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INVALID_VALUE;
+        case MAX_WATERING_VOLUME_ATTRIBUTE_ID:
+        case ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID:
+        case MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID:
+            return std::isfinite(*static_cast<const float*>(value)) &&
+                   *static_cast<const float*>(value) >= 0.0f
+                ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INVALID_VALUE;
+        default:
+            return EZB_ZCL_STATUS_UNSUP_ATTRIB;
+    }
+}
+
+void ZigbeeController::write_configuration_attribute(uint8_t ep_id, uint16_t attr_id, void *new_value, uint16_t)
+{
+    if (instance_ == nullptr || ep_id != static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT) || new_value == nullptr)
+        return;
+
+    switch (attr_id)
+    {
+        case ACTIVE_ZONE_COUNT_ATTRIBUTE_ID:
+        {
+            const uint8_t value = *static_cast<const uint8_t*>(new_value);
+            initial_active_zone_count = value;
+            instance_->config_.setActiveZoneCount(value);
+            break;
+        }
+        case FLOW_CHECK_DELAY_ATTRIBUTE_ID:
+        {
+            const uint8_t value = *static_cast<const uint8_t*>(new_value);
+            initial_flow_check_delay = value;
+            instance_->config_.setFlowCheckDelaySeconds(value);
+            break;
+        }
+        case ERROR_RECOVERY_CLEAR_ATTRIBUTE_ID:
+        {
+            const uint8_t value = *static_cast<const uint8_t*>(new_value);
+            initial_error_recovery_clear = value;
+            instance_->config_.setErrorRecoveryClearSeconds(value);
+            break;
+        }
+        case MAX_WATERING_DURATION_ATTRIBUTE_ID:
+        {
+            const uint32_t value = *static_cast<const uint32_t*>(new_value);
+            initial_max_watering_duration = value;
+            instance_->config_.setMaxWateringDurationSeconds(value);
+            break;
+        }
+        case MAX_WATERING_VOLUME_ATTRIBUTE_ID:
+        {
+            const float value = *static_cast<const float*>(new_value);
+            initial_max_watering_volume = value;
+            instance_->config_.setMaxWateringVolumeLiters(value);
+            break;
+        }
+        case ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID:
+        {
+            const float value = *static_cast<const float*>(new_value);
+            initial_zero_flow_threshold = value;
+            instance_->config_.setZeroFlowRateThreshold(value);
+            break;
+        }
+        case MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID:
+        {
+            const float value = *static_cast<const float*>(new_value);
+            initial_min_watering_flow_threshold = value;
+            instance_->config_.setMinWateringFlowRateThreshold(value);
+            break;
+        }
+        case FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID:
+        {
+            const uint16_t value = *static_cast<const uint16_t*>(new_value);
+            initial_flow_meter_pulses_per_liter = value;
+            instance_->config_.setFlowMeterPulsesPerLiter(value);
+            break;
+        }
+        default:
+            return;
+    }
 }
 
 void ZigbeeController::set_zigbee_zone_state(uint8_t zone, bool on)
 {
-    if (instance_ == nullptr || zone >= instance_->config_.activeZoneCount())
+    if (instance_ == nullptr || zone >= ZONE_COUNT)
+        return;
+
+    if (on && zone >= instance_->config_.activeZoneCount())
         return;
 
     const uint8_t endpoint = FIRST_ENDPOINT + zone;
@@ -304,13 +432,20 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         .init_func = nullptr,
         .deinit_func = nullptr,
     };
+    ezb_zcl_custom_cluster_config_t configuration_config = {
+        .cluster_id = IRRIGATION_CONFIGURATION_CLUSTER_ID,
+        .init_func = nullptr,
+        .deinit_func = nullptr,
+    };
 
     ezb_zcl_cluster_desc_t basic = ezb_zcl_basic_create_cluster_desc(&basic_config, EZB_ZCL_CLUSTER_SERVER);
     ezb_zcl_cluster_desc_t identify = ezb_zcl_identify_create_cluster_desc(&identify_config, EZB_ZCL_CLUSTER_SERVER);
     ezb_zcl_cluster_desc_t measurements = ezb_zcl_custom_create_cluster_desc(
         &measurements_config, EZB_ZCL_CLUSTER_SERVER);
+    ezb_zcl_cluster_desc_t configuration = ezb_zcl_custom_create_cluster_desc(
+        &configuration_config, EZB_ZCL_CLUSTER_SERVER);
 
-    if (basic == nullptr || identify == nullptr || measurements == nullptr)
+    if (basic == nullptr || identify == nullptr || measurements == nullptr || configuration == nullptr)
         return ESP_FAIL;
 
     ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, MANUFACTURER));
@@ -323,6 +458,23 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         measurements, TOTAL_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &initial_total_volume_l));
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
         measurements, ERROR_CODE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &initial_error_code));
+    constexpr uint8_t READABLE_WRITABLE = EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_WRITE;
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, ACTIVE_ZONE_COUNT_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_UINT8, READABLE_WRITABLE, &initial_active_zone_count));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, FLOW_CHECK_DELAY_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_UINT8, READABLE_WRITABLE, &initial_flow_check_delay));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, ERROR_RECOVERY_CLEAR_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_UINT8, READABLE_WRITABLE, &initial_error_recovery_clear));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, MAX_WATERING_DURATION_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_UINT32, READABLE_WRITABLE, &initial_max_watering_duration));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, MAX_WATERING_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_WRITABLE, &initial_max_watering_volume));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_WRITABLE, &initial_zero_flow_threshold));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_WRITABLE, &initial_min_watering_flow_threshold));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        configuration, FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_UINT16, READABLE_WRITABLE, &initial_flow_meter_pulses_per_liter));
 
     const ezb_af_ep_config_t device_endpoint_config = {
         .ep_id = static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT),
@@ -338,10 +490,20 @@ esp_err_t ZigbeeController::create_zone_endpoints()
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, basic));
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, identify));
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, measurements));
+    ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(device_endpoint, configuration));
     ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(device, device_endpoint));
 
-    ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
+    const ezb_zcl_custom_cluster_handlers_t configuration_handlers = {
+        .cluster_id = IRRIGATION_CONFIGURATION_CLUSTER_ID,
+        .cluster_role = EZB_ZCL_CLUSTER_SERVER,
+        .check_value_cb = check_configuration_attribute,
+        .write_attr_cb = write_configuration_attribute,
+        .cmd_disc_cb = nullptr,
+        .process_cmd_cb = nullptr,
+    };
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&configuration_handlers));
     ezb_zcl_core_action_handler_register(zigbee_action_handler);
+    ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
     return ESP_OK;
 }
 
@@ -377,9 +539,11 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     const uint8_t zone = static_cast<uint8_t>(endpoint - FIRST_ENDPOINT);
     if (zone >= config_.activeZoneCount())
     {
-        ESP_LOGW(TAG, "Rejecting command for inactive zone %u (endpoint %u)",
+        ESP_LOGW(TAG, "Rejecting command for inactive zone %u (endpoint %u); Active zone count is %u.",
             static_cast<unsigned int>(zone + 1),
-            endpoint);
+            endpoint,
+            config_.activeZoneCount());
+        set_zigbee_zone_state(zone, false);
         message->out.result = EZB_ZCL_STATUS_ACTION_DENIED;
         return;
     }
@@ -396,6 +560,8 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     {
         ESP_LOGE(TAG, "Rejecting zone %u command: irrigation request queue is full",
             static_cast<unsigned int>(zone + 1));
+        if (startWaterinng)
+            set_zigbee_zone_state(zone, false);
         message->out.result = EZB_ZCL_STATUS_INSUFFICIENT_SPACE;
         return;
     }
@@ -405,13 +571,21 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
 
 ZigbeeController* ZigbeeController::instance_ = nullptr;
 
-ZigbeeController::ZigbeeController(const GeneralConfig& config, IrrigationController &controller)
+ZigbeeController::ZigbeeController(GeneralConfig& config, IrrigationController &controller)
     : config_(config),
       irigationController_(controller),
       initial_zone_volume_l_(ZONE_COUNT, 0.0f),
       readiness_event_(xEventGroupCreate())
 {
     configASSERT(readiness_event_ != nullptr);
+    initial_active_zone_count = config.activeZoneCount();
+    initial_flow_check_delay = config.flowCheckDelaySeconds();
+    initial_error_recovery_clear = config.errorRecoveryClearSeconds();
+    initial_max_watering_duration = config.maxWateringDurationSeconds();
+    initial_max_watering_volume = config.maxWateringVolumeLiters();
+    initial_zero_flow_threshold = config.zeroFlowRateThreshold();
+    initial_min_watering_flow_threshold = config.minWateringFlowRateThreshold();
+    initial_flow_meter_pulses_per_liter = static_cast<uint16_t>(config.flowMeterPulsesPerLiter());
     instance_ = this;
     irigationController_.set_event_listener(this);
 }
@@ -429,11 +603,23 @@ void ZigbeeController::wait_until_ready()
 
 void ZigbeeController::on_request_rejected(const IrrigationRequest &request)
 {
+    set_zigbee_zone_state(request.zone, false);
 }
 
-void ZigbeeController::on_error(uint8_t error_code, uint8_t)
+void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)
 {
     set_zigbee_error_code(error_code);
+
+    switch (static_cast<IrrigationErrorCode>(error_code))
+    {
+        case IrrigationErrorCode::StopRequestedWhileIdle:
+        case IrrigationErrorCode::StartRequestedWhileWatering:
+        case IrrigationErrorCode::StopRequestedForInactiveZone:
+            set_zigbee_zone_state(zone, false);
+            break;
+        default:
+            break;
+    }
 }
 
 void ZigbeeController::on_watering_started(uint8_t zone)

@@ -43,9 +43,10 @@ void ErrorState::on_enter()
 
 void ErrorState::update()
 {
-	while (controller_->get_next_request().has_value())
+	while (const auto request_opt = controller_->get_next_request())
 	{
 		ESP_LOGW(TAG, "Discarding irrigation request while error is latched");
+		controller_->get_event_listener()->on_request_rejected(request_opt.value());
 	}
 
 	update_timer();

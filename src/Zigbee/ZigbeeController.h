@@ -9,6 +9,7 @@
 #include "freertos/event_groups.h"
 #include "IrrigationController/IrrigationEventListener.h"
 #include <vector>
+#include "freertos/queue.h"
 
 class IrrigationController;
 class GeneralConfig;
@@ -17,13 +18,12 @@ class ZigbeeController : public IrrigationEventListener
 {
     private:
         static ZigbeeController* instance_;
-        const GeneralConfig& config_;
+        GeneralConfig& config_;
         IrrigationController& irigationController_;
         std::vector<float> initial_zone_volume_l_;
         TaskHandle_t taskHandle_;   
         TimerHandle_t steering_retry_timer = nullptr;
         EventGroupHandle_t readiness_event_;
-
         static void task_entry(void *pvParameters);
         static void retry_network_steering(TimerHandle_t);
         static bool zigbee_app_signal_handler(const ezb_app_signal_t* signal);
@@ -31,13 +31,15 @@ class ZigbeeController : public IrrigationEventListener
         static void set_zigbee_zone_state(uint8_t zone, bool on);
         static void send_zigbee_cycle_completed(uint8_t zone, uint32_t duration_s, float volume_l);
         static void set_zigbee_error_code(uint8_t error_code);
+        static ezb_zcl_status_t check_configuration_attribute(uint16_t attr_id, uint8_t ep_id, void* value);
+        static void write_configuration_attribute(uint8_t ep_id, uint16_t attr_id, void* new_value, uint16_t manuf_code);
         void initialize_zigbee();
         bool handle_zigbee_app_signal(const ezb_app_signal_t* signal);
         esp_err_t create_zone_endpoints();
         void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
 
     public:
-        ZigbeeController(const GeneralConfig& config, IrrigationController& controller);
+        ZigbeeController(GeneralConfig& config, IrrigationController& controller);
         void start();
         void wait_until_ready();
         void on_request_rejected(const IrrigationRequest& request) override;

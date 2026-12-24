@@ -22,7 +22,7 @@ extern "C" void app_main()
     
     ESP_ERROR_CHECK(gpio_install_isr_service(ESP_INTR_FLAG_IRAM));
 
-    GeneralConfig config;
+    static GeneralConfig config;
     config.load_config();
     static FlowMeter meter(HardwareConfig::FLOW_METER_PIN, config);
     static WaterUsage water_usage(config);

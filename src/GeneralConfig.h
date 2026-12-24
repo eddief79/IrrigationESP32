@@ -12,7 +12,13 @@ class GeneralConfig
         float maxWateringVolumeLiters_ = 100.0f;
         float zeroFlowRateThreshold_ = 0.1f;
         float minWateringFlowRateThreshold_ = 0.5f;
-        float flowMeterPulsesPerLiter_ = 660.0f;
+        uint16_t flowMeterPulsesPerLiter_ = 660;
+
+        void save_config();
+        void save_config(const char* key, uint8_t value);
+        void save_config(const char* key, uint16_t value);
+        void save_config(const char* key, uint32_t value);
+        void save_config(const char* key, float value);
 
     public:
         static constexpr uint16_t CURRENT_CONFIG_VERSION = 1;
@@ -43,8 +49,16 @@ class GeneralConfig
         float minWateringFlowRateThreshold() const;
 
         /// Returns the number of pulses the flow meter generates per liter of water.
-        float flowMeterPulsesPerLiter() const;
+        uint16_t flowMeterPulsesPerLiter() const;
+
+        void setActiveZoneCount(uint8_t value);
+        void setFlowCheckDelaySeconds(uint8_t value);
+        void setErrorRecoveryClearSeconds(uint8_t value);
+        void setMaxWateringDurationSeconds(uint32_t value);
+        void setMaxWateringVolumeLiters(float value);
+        void setZeroFlowRateThreshold(float value);
+        void setMinWateringFlowRateThreshold(float value);
+        void setFlowMeterPulsesPerLiter(uint16_t value);
 
         void load_config();
-        void save_config();
 };
