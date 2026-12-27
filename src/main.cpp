@@ -27,7 +27,10 @@ extern "C" void app_main()
     static FlowMeter meter(HardwareConfig::FLOW_METER_PIN, config);
     static WaterUsage water_usage(config);
     static IrrigationController irrigation_controller(config, meter, water_usage);
-    static ZigbeeController zigbee_controller(config, irrigation_controller);
+    static ZigbeeController zigbee_controller(config);
+
+    irrigation_controller.set_event_listener(&zigbee_controller);
+    zigbee_controller.set_command_consumer(&irrigation_controller);
 
     //ESP_ERROR_CHECK(gpio_isr_handler_add(HardwareConfig::FLOW_METER_PIN, FlowMeter::isrHandler, &meter));
 

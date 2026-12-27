@@ -16,7 +16,9 @@ void ClosingValveState::on_enter()
     controller_->get_water_usage().save_totals();
     controller_->get_event_listener()->on_watering_completed(
         valve_index_, 
-        controller_->get_water_usage().get_current_cycle_total_l());
+        controller_->get_water_usage().get_current_cycle_total_l(),
+        controller_->get_current_cycle_elapsed_seconds()
+    );
     controller_->get_water_usage().reset_current_cycle_total();
     controller_->transition_to(new IdleState());
 }

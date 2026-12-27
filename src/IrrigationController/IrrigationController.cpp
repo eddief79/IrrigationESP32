@@ -3,7 +3,7 @@
 #include "IrrigationController/IrrigationController.h"
 #include "IrrigationController/StateBase.h"
 #include "IrrigationController/IdleState.h"
-#include "IrrigationController/IrrigationEventListener.h"
+#include "IrrigationController/Interfaces/IrrigationEventListener.h"
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "esp_timer.h"
@@ -62,9 +62,19 @@ void IrrigationController::update()
 {
     waterUsedDelta_ml_ = flowMeter_.update();
     state_->update();
+    
     if (eventListener_ != nullptr)
     {
-        eventListener_->on_measurements_updated();
+        Measurements measurements;
+        measurements.flow_rate = flowMeter_.getFlowRate();
+        measurements.total_volume_l = static_cast<float>(waterUsage_.get_total_volume_ml()) / 1000.0f;
+
+        for (uint8_t zone = 0; zone < config_.activeZoneCount(); ++zone)
+        {
+            measurements.zone_volume_l[zone] = static_cast<float>(waterUsage_.get_zone_volume_ml(zone)) / 1000.0f;
+        }
+
+        eventListener_->on_measurements_updated(measurements);
     }
 }
 
@@ -94,6 +104,11 @@ bool IrrigationController::request_start_watering(uint8_t  zone)
     };
 
     return xQueueSend(requestQueue_, &request, 0) == pdPASS;
+}
+
+bool IrrigationController::request_start_watering(uint8_t zone, IrrigationLimitType limit_type, uint8_t limit_value)
+{
+    return false;
 }
 
 bool IrrigationController::request_stop_watering(uint8_t  zone)
@@ -151,7 +166,7 @@ void IrrigationController::start_watering_timer()
     wateringStartTimeUs_ = esp_timer_get_time();
 }
 
-uint64_t IrrigationController::get_watering_elapsed_seconds() const
+uint64_t IrrigationController::get_current_cycle_elapsed_seconds() const
 {
     if (wateringStartTimeUs_ == 0)
         return 0;

@@ -48,7 +48,7 @@ void WateringState::update()
 
 bool WateringState::check_watering_limits()
 {
-    if (controller_->get_watering_elapsed_seconds() > controller_->get_config().maxWateringDurationSeconds())
+    if (controller_->get_current_cycle_elapsed_seconds() > controller_->get_config().maxWateringDurationSeconds())
     {
         controller_->transition_to(new ErrorState(
             "Watering cycle exceeded the maximum duration.", IrrigationErrorCode::MaximumDurationExceeded, valve_index_));

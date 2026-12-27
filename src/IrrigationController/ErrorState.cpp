@@ -2,7 +2,7 @@
 #include "IrrigationController/ErrorState.h"
 #include "GeneralConfig.h"
 #include "IrrigationController/IrrigationController.h"
-#include "IrrigationController/IrrigationEventListener.h"
+#include "IrrigationController/Interfaces/IrrigationEventListener.h"
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "esp_log.h"
@@ -30,7 +30,7 @@ void ErrorState::on_enter()
 		controller_->close_valve(active_zone_);
 		controller_->get_water_usage().save_totals();
 		const float cycle_volume_l = controller_->get_water_usage().get_current_cycle_total_l();
-		controller_->get_event_listener()->on_watering_completed(active_zone_, cycle_volume_l);
+		controller_->get_event_listener()->on_watering_completed(active_zone_, cycle_volume_l, controller_->get_current_cycle_elapsed_seconds());
 		controller_->get_water_usage().reset_current_cycle_total();
 	}
 	else if (error_code_ == IrrigationErrorCode::WaterFlowWhileIdle)

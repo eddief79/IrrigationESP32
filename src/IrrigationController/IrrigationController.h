@@ -2,8 +2,9 @@
 #include "cstdint"
 #include "queue"
 #include "Valve.h"
-#include "IrrigationController/IrrigationRequest.h"
-#include "IrrigationController/IrrigationEventListener.h"
+#include "IrrigationController/Interfaces/IrrigationRequest.h"
+#include "IrrigationController/Interfaces/IrrigationEventListener.h"
+#include "IrrigationController/Interfaces/IrrigationCommandConsumer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "vector"
@@ -13,7 +14,7 @@ class FlowMeter;
 class WaterUsage;
 class GeneralConfig;
 
-class IrrigationController
+class IrrigationController : public IrrigationCommandConsumer
 {
     private:        
         const GeneralConfig& config_;
@@ -40,6 +41,7 @@ class IrrigationController
         void close_all_valves();
 
         bool request_start_watering(uint8_t zone);
+        bool request_start_watering(uint8_t zone, IrrigationLimitType limit_type, uint8_t limit_value);
         bool request_stop_watering(uint8_t zone);
         std::optional<IrrigationRequest> get_next_request();
 
@@ -51,6 +53,6 @@ class IrrigationController
 
         uint64_t get_water_used_delta();
         void start_watering_timer();
-        uint64_t get_watering_elapsed_seconds() const;
+        uint64_t get_current_cycle_elapsed_seconds() const;
         ~IrrigationController();
 };

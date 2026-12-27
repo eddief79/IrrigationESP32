@@ -7,11 +7,12 @@
 #include "ezbee/zcl/zcl_common.h"
 #include "esp_zigbee.h"
 #include "freertos/event_groups.h"
-#include "IrrigationController/IrrigationEventListener.h"
+#include "IrrigationController/Interfaces/IrrigationEventListener.h"
 #include <vector>
 #include "freertos/queue.h"
 
-class IrrigationController;
+class IrrigationCommandConsumer;
+class IrrigationStateProvider;
 class GeneralConfig;
 
 class ZigbeeController : public IrrigationEventListener
@@ -19,7 +20,7 @@ class ZigbeeController : public IrrigationEventListener
     private:
         static ZigbeeController* instance_;
         GeneralConfig& config_;
-        IrrigationController& irigationController_;
+        IrrigationCommandConsumer* commandConsumer_;
         std::vector<float> initial_zone_volume_l_;
         TaskHandle_t taskHandle_;   
         TimerHandle_t steering_retry_timer = nullptr;
@@ -37,14 +38,15 @@ class ZigbeeController : public IrrigationEventListener
         bool handle_zigbee_app_signal(const ezb_app_signal_t* signal);
         esp_err_t create_zone_endpoints();
         void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
-
+        
     public:
-        ZigbeeController(GeneralConfig& config, IrrigationController& controller);
+        ZigbeeController(GeneralConfig& config);
+        void set_command_consumer(IrrigationCommandConsumer* consumer);
         void start();
         void wait_until_ready();
         void on_request_rejected(const IrrigationRequest& request) override;
         void on_error(uint8_t error_code, uint8_t zone) override;
         void on_watering_started(uint8_t zone) override;
-        void on_watering_completed(uint8_t zone, float liters) override;
-        void on_measurements_updated() override;
+        void on_watering_completed(uint8_t zone, float volume, uint32_t duration_s) override;
+        void on_measurements_updated(const Measurements& measurements) override;
 };

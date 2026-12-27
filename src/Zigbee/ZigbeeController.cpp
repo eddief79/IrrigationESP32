@@ -2,8 +2,7 @@
 #include "freertos/task.h"
 #include "freertos/timers.h"
 #include "Zigbee/ZigbeeController.h"
-#include "IrrigationController/IrrigationController.h"
-#include "IrrigationController/ErrorState.h"
+#include "IrrigationController/Interfaces/IrrigationCommandConsumer.h"
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "GeneralConfig.h"
@@ -64,6 +63,11 @@ namespace
         std::memcpy(&bits, &value, sizeof(bits));
         write_uint32_little_endian(output, bits);
     }
+}
+
+void ZigbeeController::set_command_consumer(IrrigationCommandConsumer* consumer)
+{
+    commandConsumer_ = consumer;
 }
 
 void ZigbeeController::task_entry(void *pvParameters)
@@ -552,9 +556,9 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     bool result;
 
     if (startWaterinng)
-        result = irigationController_.request_start_watering(zone);
+        result = commandConsumer_->request_start_watering(zone);
     else
-        result = irigationController_.request_stop_watering(zone);
+        result = commandConsumer_->request_stop_watering(zone);
     
     if (!result)
     {
@@ -571,9 +575,8 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
 
 ZigbeeController* ZigbeeController::instance_ = nullptr;
 
-ZigbeeController::ZigbeeController(GeneralConfig& config, IrrigationController &controller)
+ZigbeeController::ZigbeeController(GeneralConfig& config)
     : config_(config),
-      irigationController_(controller),
       initial_zone_volume_l_(ZONE_COUNT, 0.0f),
       readiness_event_(xEventGroupCreate())
 {
@@ -587,7 +590,6 @@ ZigbeeController::ZigbeeController(GeneralConfig& config, IrrigationController &
     initial_min_watering_flow_threshold = config.minWateringFlowRateThreshold();
     initial_flow_meter_pulses_per_liter = static_cast<uint16_t>(config.flowMeterPulsesPerLiter());
     instance_ = this;
-    irigationController_.set_event_listener(this);
 }
 
 void ZigbeeController::start()
@@ -610,16 +612,19 @@ void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)
 {
     set_zigbee_error_code(error_code);
 
-    switch (static_cast<IrrigationErrorCode>(error_code))
-    {
-        case IrrigationErrorCode::StopRequestedWhileIdle:
-        case IrrigationErrorCode::StartRequestedWhileWatering:
-        case IrrigationErrorCode::StopRequestedForInactiveZone:
-            set_zigbee_zone_state(zone, false);
-            break;
-        default:
-            break;
-    }
+    // TODO: Improve error reporting to Zigbee2MQTT. 
+    //Currently, we only update the error code attribute, but we should also update the zone state based on the specific error code. 
+    // The commented-out switch statement below is a placeholder for future implementation.
+    // switch (static_cast<IrrigationErrorCode>(error_code))
+    // {
+    //     case IrrigationErrorCode::StopRequestedWhileIdle:
+    //     case IrrigationErrorCode::StartRequestedWhileWatering:
+    //     case IrrigationErrorCode::StopRequestedForInactiveZone:
+    //         set_zigbee_zone_state(zone, false);
+    //         break;
+    //     default:
+    //         break;
+    // }
 }
 
 void ZigbeeController::on_watering_started(uint8_t zone)
@@ -627,17 +632,16 @@ void ZigbeeController::on_watering_started(uint8_t zone)
     set_zigbee_zone_state(zone, true);
 }
 
-void ZigbeeController::on_watering_completed(uint8_t zone, float liters)
+void ZigbeeController::on_watering_completed(uint8_t zone, float volume, uint32_t duration)
 {
     set_zigbee_zone_state(zone, false);
-    const uint32_t duration_s = static_cast<uint32_t>(irigationController_.get_watering_elapsed_seconds());
-    send_zigbee_cycle_completed(zone, duration_s, liters);
+    send_zigbee_cycle_completed(zone, duration, volume);
 }
 
-void ZigbeeController::on_measurements_updated()
+void ZigbeeController::on_measurements_updated(const Measurements& measurements)
 {
-    float flow_rate = irigationController_.get_flow_meter().getFlowRate();
-    float total_volume_l = static_cast<float>(irigationController_.get_water_usage().get_total_volume_ml()) / 1000.0f;
+    float flow_rate = measurements.flow_rate;
+    float total_volume_l = measurements.total_volume_l;
 
     esp_zigbee_lock_acquire(portMAX_DELAY);
     const struct
@@ -667,7 +671,7 @@ void ZigbeeController::on_measurements_updated()
     for (uint8_t zone = 0; zone < ZONE_COUNT; ++zone)
     {
         const uint8_t endpoint = FIRST_ENDPOINT + zone;
-        float zone_volume_l = static_cast<float>(irigationController_.get_water_usage().get_zone_volume_ml(zone)) / 1000.0f;
+        float zone_volume_l = measurements.zone_volume_l[zone];
         const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
             endpoint,
             IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID,
