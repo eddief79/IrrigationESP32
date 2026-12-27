@@ -20,6 +20,7 @@ WateringState::WateringState(int valve_index)
 void WateringState::on_enter()
 {
     delay_ = 0;
+    controller_->set_state(IrrigationControllerState::Watering);
     controller_->start_watering_timer();
     controller_->get_event_listener()->on_watering_started(valve_index_);
 }

@@ -24,6 +24,13 @@ const irrigationErrors = {
     stop_requested_for_inactive_zone: 7,
 };
 
+const irrigationStates = {
+    unknown: 0,
+    idle: 1,
+    watering: 2,
+    error: 3,
+};
+
 export default {
     zigbeeModel: ["IrrigationESP32"],
     model: "IrrigationESP32-6Z",
@@ -50,6 +57,7 @@ export default {
             attributes: {
                 flowRate: {name: "flowRate", ID: 0x0000, type: Zcl.DataType.SINGLE},
                 totalVolumeL: {name: "totalVolumeL", ID: 0x0001, type: Zcl.DataType.SINGLE},
+                controllerState: {name: "controllerState", ID: 0x0003, type: Zcl.DataType.ENUM8},
                 errorCode: {name: "errorCode", ID: 0x0004, type: Zcl.DataType.ENUM8},
             },
             commands: {},
@@ -120,6 +128,14 @@ export default {
             attribute: "errorCode",
             description: "Most recent irrigation error",
             lookup: irrigationErrors,
+            access: "STATE_GET",
+        }),
+        m.enumLookup({
+            name: "irrigation_state",
+            cluster: "irrigationMeasurements",
+            attribute: "controllerState",
+            description: "Current irrigation controller state",
+            lookup: irrigationStates,
             access: "STATE_GET",
         }),
         m.numeric({

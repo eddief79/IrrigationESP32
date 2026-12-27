@@ -25,6 +25,7 @@ class IrrigationController : public IrrigationCommandConsumer
         std::vector<Valve> valves_;
         QueueHandle_t requestQueue_;
         bool initialized_ = false;
+        IrrigationControllerState indicatedState_ = IrrigationControllerState::Unknown;
         uint64_t waterUsedDelta_ml_ = 0;
         int64_t wateringStartTimeUs_ = 0;
         void configure_valves();
@@ -34,6 +35,7 @@ class IrrigationController : public IrrigationCommandConsumer
         void initialize();
         void start();
         void transition_to(StateBase *state);
+        void set_state(IrrigationControllerState state);
         void update();
 
         void open_valve(uint8_t zone);

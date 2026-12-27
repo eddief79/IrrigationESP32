@@ -58,6 +58,16 @@ void IrrigationController::transition_to(StateBase *state)
     state_->on_enter(); 
 }
 
+void IrrigationController::set_state(IrrigationControllerState state)
+{
+    indicatedState_ = state;
+    
+    if (eventListener_ != nullptr)
+    {
+        eventListener_->on_state_changed(state);
+    }
+}
+
 void IrrigationController::update()
 {
     waterUsedDelta_ml_ = flowMeter_.update();

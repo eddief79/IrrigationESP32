@@ -8,6 +8,7 @@
 void IdleState::on_enter()
 {
     delay_ = 0;
+    controller_->set_state(IrrigationControllerState::Idle);
 }
 
 void IdleState::update()
