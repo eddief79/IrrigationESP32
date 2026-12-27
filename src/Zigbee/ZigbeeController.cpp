@@ -20,6 +20,7 @@ constexpr uint16_t IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID = 0xFC01;
 constexpr uint16_t IRRIGATION_CONFIGURATION_CLUSTER_ID = 0xFC02;
 constexpr uint16_t FLOW_RATE_ATTRIBUTE_ID = 0x0000;
 constexpr uint16_t TOTAL_VOLUME_ATTRIBUTE_ID = 0x0001;
+constexpr uint16_t ACTIVE_ZONE_ATTRIBUTE_ID = 0x0002;
 constexpr uint16_t CONTROLLER_STATE_ATTRIBUTE_ID = 0x0003;
 constexpr uint16_t ZONE_VOLUME_ATTRIBUTE_ID = 0x0002;
 constexpr uint16_t ERROR_CODE_ATTRIBUTE_ID = 0x0004;
@@ -40,6 +41,7 @@ namespace
 {
     float initial_flow_rate = 0.0f;
     float initial_total_volume_l = 0.0f;
+    uint8_t initial_active_zone = 0xFF;
     uint8_t initial_controller_state = static_cast<uint8_t>(IrrigationControllerState::Unknown);
     uint8_t initial_error_code = 0;
     bool zigbee_endpoint_ready = false;
@@ -464,6 +466,8 @@ esp_err_t ZigbeeController::create_zone_endpoints()
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
         measurements, TOTAL_VOLUME_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_SINGLE, READABLE_REPORTABLE, &initial_total_volume_l));
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
+        measurements, ACTIVE_ZONE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &initial_active_zone));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
         measurements, CONTROLLER_STATE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &initial_controller_state));
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(
         measurements, ERROR_CODE_ATTRIBUTE_ID, EZB_ZCL_ATTR_TYPE_ENUM8, READABLE_REPORTABLE, &initial_error_code));
@@ -588,6 +592,7 @@ ZigbeeController::ZigbeeController(GeneralConfig& config)
 {
     configASSERT(readiness_event_ != nullptr);
     zigbee_endpoint_ready = false;
+    initial_active_zone = 0xFF;
     initial_controller_state = static_cast<uint8_t>(IrrigationControllerState::Unknown);
     initial_active_zone_count = config.activeZoneCount();
     initial_flow_check_delay = config.flowCheckDelaySeconds();
@@ -715,4 +720,26 @@ void ZigbeeController::on_state_changed(IrrigationControllerState new_state)
 
     if (status != EZB_ZCL_STATUS_SUCCESS)
         ESP_LOGW(TAG, "Failed updating irrigation controller state (status 0x%02x)", status);
+}
+
+void ZigbeeController::on_active_zone_changed(uint8_t zone)
+{
+    initial_active_zone = zone;
+
+    if (instance_ == nullptr || !zigbee_endpoint_ready)
+        return;
+
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
+        static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT),
+        IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+        EZB_ZCL_CLUSTER_SERVER,
+        ACTIVE_ZONE_ATTRIBUTE_ID,
+        EZB_ZCL_STD_MANUF_CODE,
+        &initial_active_zone,
+        false);
+    esp_zigbee_lock_release();
+
+    if (status != EZB_ZCL_STATUS_SUCCESS)
+        ESP_LOGW(TAG, "Failed updating active irrigation zone (status 0x%02x)", status);
 }

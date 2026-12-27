@@ -68,6 +68,16 @@ void IrrigationController::set_state(IrrigationControllerState state)
     }
 }
 
+void IrrigationController::set_indicated_active_zone(uint8_t zone)
+{
+    indicatedActiveZone_ = zone;
+
+    if (eventListener_ != nullptr)
+    {
+        eventListener_->on_active_zone_changed(zone);
+    }
+}
+
 void IrrigationController::update()
 {
     waterUsedDelta_ml_ = flowMeter_.update();

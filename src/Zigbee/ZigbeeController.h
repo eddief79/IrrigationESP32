@@ -50,4 +50,5 @@ class ZigbeeController : public IrrigationEventListener
         void on_watering_completed(uint8_t zone, float volume, uint32_t duration_s) override;
         void on_measurements_updated(const Measurements& measurements) override;
         void on_state_changed(IrrigationControllerState new_state) override;
+        void on_active_zone_changed(uint8_t zone) override;
 };

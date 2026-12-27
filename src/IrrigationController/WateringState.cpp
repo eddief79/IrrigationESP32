@@ -9,7 +9,7 @@
 
 namespace
 {
-constexpr char TAG[] = "IRRIGATION_WATERING";
+    constexpr char TAG[] = "IRRIGATION_WATERING";
 }
 
 WateringState::WateringState(int valve_index)
@@ -21,6 +21,7 @@ void WateringState::on_enter()
 {
     delay_ = 0;
     controller_->set_state(IrrigationControllerState::Watering);
+    controller_->set_indicated_active_zone(valve_index_);
     controller_->start_watering_timer();
     controller_->get_event_listener()->on_watering_started(valve_index_);
 }

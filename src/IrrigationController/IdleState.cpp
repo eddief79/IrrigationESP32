@@ -9,6 +9,7 @@ void IdleState::on_enter()
 {
     delay_ = 0;
     controller_->set_state(IrrigationControllerState::Idle);
+    controller_->set_indicated_active_zone(0xFF);
 }
 
 void IdleState::update()

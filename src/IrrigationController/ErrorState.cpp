@@ -24,6 +24,7 @@ ErrorState::ErrorState(std::string error_message, IrrigationErrorCode error_code
 void ErrorState::on_enter()
 {
 	controller_->set_state(IrrigationControllerState::Error);
+	controller_->set_indicated_active_zone(active_zone_);
 	ESP_LOGE(TAG, "%s", error_message_.c_str());
 
 	if (active_zone_ < controller_->get_config().activeZoneCount())
