@@ -42,6 +42,7 @@ namespace
     float initial_total_volume_l = 0.0f;
     uint8_t initial_controller_state = static_cast<uint8_t>(IrrigationControllerState::Unknown);
     uint8_t initial_error_code = 0;
+    bool zigbee_endpoint_ready = false;
     uint8_t initial_active_zone_count = 6;
     uint8_t initial_flow_check_delay = 3;
     uint8_t initial_error_recovery_clear = 3;
@@ -512,6 +513,7 @@ esp_err_t ZigbeeController::create_zone_endpoints()
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&configuration_handlers));
     ezb_zcl_core_action_handler_register(zigbee_action_handler);
     ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
+    zigbee_endpoint_ready = true;
     return ESP_OK;
 }
 
@@ -585,6 +587,8 @@ ZigbeeController::ZigbeeController(GeneralConfig& config)
       readiness_event_(xEventGroupCreate())
 {
     configASSERT(readiness_event_ != nullptr);
+    zigbee_endpoint_ready = false;
+    initial_controller_state = static_cast<uint8_t>(IrrigationControllerState::Unknown);
     initial_active_zone_count = config.activeZoneCount();
     initial_flow_check_delay = config.flowCheckDelaySeconds();
     initial_error_recovery_clear = config.errorRecoveryClearSeconds();
@@ -693,10 +697,10 @@ void ZigbeeController::on_measurements_updated(const Measurements& measurements)
 
 void ZigbeeController::on_state_changed(IrrigationControllerState new_state)
 {
-    if (instance_ == nullptr)
-        return;
-
     initial_controller_state = static_cast<uint8_t>(new_state);
+
+    if (instance_ == nullptr || !zigbee_endpoint_ready)
+        return;
 
     esp_zigbee_lock_acquire(portMAX_DELAY);
     const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
