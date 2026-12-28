@@ -310,12 +310,13 @@ void ZigbeeController::send_zigbee_request_result(const IrrigationRequestResult&
         return;
 
     constexpr uint8_t REQUEST_ID_LENGTH = 36;
-    uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1] = {};
+    uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1 + 1] = {};
     payload[0] = REQUEST_ID_LENGTH;
     std::memcpy(&payload[1], result.request_id.c_str(),
         result.request_id.size() < REQUEST_ID_LENGTH ? result.request_id.size() : REQUEST_ID_LENGTH);
     payload[1 + REQUEST_ID_LENGTH] = result.zone;
     payload[2 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.status);
+    payload[3 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.rejection_reason);
 
     ezb_address_t coordinator_address{};
     coordinator_address.addr_mode = EZB_ADDR_MODE_SHORT;
@@ -674,7 +675,8 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
         const IrrigationRequestResult request_result{
             request_id,
             zone,
-            IrrigationRequestStatus::Rejected
+            IrrigationRequestStatus::Rejected,
+            IrrigationRequestRejectionReason::InactiveZone
         };
         instance_->on_request_result(request_result);
         return EZB_ZCL_STATUS_ACTION_DENIED;
@@ -683,36 +685,33 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     bool result;
     switch (target_type)
     {
+        // Target type 0: No target specified, start watering indefinitely
         case 0:
             result = instance_->commandConsumer_->request_start_watering(request_id, zone);
             instance_->on_request_result({request_id, zone,
-                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
+                result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
+                result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
             break;
+        // Target type 1: Target specified by volume
         case 1:
             if (target_value == 0) {
-                instance_->on_request_result({request_id, zone,
-                    IrrigationRequestStatus::Invalid});
+                instance_->on_request_result({request_id, zone, IrrigationRequestStatus::Invalid,
+                    IrrigationRequestRejectionReason::InvalidTarget});
                 return EZB_ZCL_STATUS_INVALID_VALUE;
             }
-            result = instance_->commandConsumer_->request_start_watering(
-                request_id, zone, IrrigationTargetType::Volume, target_value);
-            instance_->on_request_result({request_id, zone,
-                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
+            result = instance_->commandConsumer_->request_start_watering(request_id, zone, IrrigationTargetType::Volume, target_value);
             break;
         case 2:
             if (target_value == 0) {
-                instance_->on_request_result({request_id, zone,
-                    IrrigationRequestStatus::Invalid});
+                instance_->on_request_result({request_id, zone, IrrigationRequestStatus::Invalid,
+                    IrrigationRequestRejectionReason::InvalidTarget});
                 return EZB_ZCL_STATUS_INVALID_VALUE;
             }
-            result = instance_->commandConsumer_->request_start_watering(
-                request_id, zone, IrrigationTargetType::Duration, target_value);
-            instance_->on_request_result({request_id, zone,
-                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
+            result = instance_->commandConsumer_->request_start_watering(request_id, zone, IrrigationTargetType::Duration, target_value);
             break;
         default:
-            instance_->on_request_result({request_id, zone,
-                IrrigationRequestStatus::Invalid});
+            instance_->on_request_result({request_id, zone, IrrigationRequestStatus::Invalid,
+                IrrigationRequestRejectionReason::InvalidTarget});
             return EZB_ZCL_STATUS_INVALID_VALUE;
     }
 

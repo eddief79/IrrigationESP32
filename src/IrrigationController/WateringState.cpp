@@ -78,23 +78,41 @@ bool WateringState::process_request()
         switch (request.type)
         {
             case RequestType::StartWatering:
-                ESP_LOGW(TAG, "Ignoring start request for zone %u while zone %u is watering", 
-                    request.zone + 1, valve_index_ + 1);
-                controller_->get_event_listener()->on_error(
-                    static_cast<uint8_t>(IrrigationErrorCode::StartRequestedWhileWatering), request.zone);
+                ESP_LOGW(TAG, "Ignoring start request for zone %u while zone %u is watering.", request.zone + 1, valve_index_ + 1);
+                controller_->get_event_listener()->on_request_result(
+                    {
+                        request.request_id, 
+                        request.zone, 
+                        IrrigationRequestStatus::Rejected, 
+                        IrrigationRequestRejectionReason::StartRequestedWhileWatering
+                    }
+                );
                 return false;
             case RequestType::StopWatering:
                 if (request.zone == valve_index_)
-                {
+                {                    
                     controller_->transition_to(new ClosingValveState(request.zone));
+                    controller_->get_event_listener()->on_request_result(
+                        {
+                            request.request_id, 
+                            request.zone, 
+                            IrrigationRequestStatus::Accepted, 
+                            IrrigationRequestRejectionReason::None
+                        }
+                    );
                     return true;
                 }
                 else
                 {
-                    ESP_LOGW(TAG, "Ignoring stop request for zone %u while zone %u is watering", 
-                        request.zone + 1, valve_index_ + 1);
-                    controller_->get_event_listener()->on_error(
-                        static_cast<uint8_t>(IrrigationErrorCode::StopRequestedForInactiveZone), request.zone);
+                    ESP_LOGW(TAG, "Ignoring stop request for zone %u while zone %u is watering.", request.zone + 1, valve_index_ + 1);
+                    controller_->get_event_listener()->on_request_result(
+                        {
+                            request.request_id, 
+                            request.zone, 
+                            IrrigationRequestStatus::Rejected, 
+                            IrrigationRequestRejectionReason::StopRequestedForInactiveZone
+                        }
+                    );
                     return false;
                 }
         }

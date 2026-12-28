@@ -120,7 +120,10 @@ bool IrrigationController::request_start_watering(const Guid& request_id, uint8_
 {
     IrrigationRequest request{
         RequestType::StartWatering,
-        zone
+        zone,
+        request_id,
+        IrrigationTargetType::None,
+        0
     };
 
     return xQueueSend(requestQueue_, &request, 0) == pdPASS;
@@ -128,17 +131,46 @@ bool IrrigationController::request_start_watering(const Guid& request_id, uint8_
 
 bool IrrigationController::request_start_watering(const Guid& request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
 {
-    return false;
+    IrrigationRequest request{
+        RequestType::StartWatering,
+        zone,
+        request_id,
+        target_type,
+        target_value
+    };
+
+    bool result = xQueueSend(requestQueue_, &request, 0) == pdPASS;
+
+    if (eventListener_ != nullptr)
+    {
+        eventListener_->on_request_result({request.request_id, zone, 
+            result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
+            result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
+    }
+
+    return result;
 }
 
 bool IrrigationController::request_stop_watering(uint8_t  zone)
 {
     IrrigationRequest request{
         RequestType::StopWatering,
-        zone
+        zone,
+        "",
+        IrrigationTargetType::None,
+        0
     };
 
-    return xQueueSend(requestQueue_, &request, 0) == pdPASS;
+    bool result = xQueueSend(requestQueue_, &request, 0) == pdPASS;
+
+    if (eventListener_ != nullptr)
+    {
+        eventListener_->on_request_result({request.request_id, zone, 
+            result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
+            result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
+    }
+
+    return result;
 }
 
 std::optional<IrrigationRequest> IrrigationController::get_next_request()

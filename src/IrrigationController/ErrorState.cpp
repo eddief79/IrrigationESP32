@@ -47,7 +47,16 @@ void ErrorState::update()
 {
 	while (const auto request_opt = controller_->get_next_request())
 	{
-		ESP_LOGW(TAG, "Discarding irrigation request while error is latched");
+		controller_->get_event_listener()->on_request_result(
+			{
+				request_opt->request_id, 
+				request_opt->zone, 
+				IrrigationRequestStatus::Rejected, 
+				IrrigationRequestRejectionReason::ErrorStateActive
+			}
+		);
+		ESP_LOGW(TAG, "Discarding irrigation request while error is latched.");
+		//TODO: Might be obsolete. Consider setting the switch state in onrequestresult.
 		controller_->get_event_listener()->on_request_rejected(request_opt.value());
 	}
 

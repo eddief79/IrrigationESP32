@@ -42,10 +42,24 @@ bool IdleState::process_request()
         {
             case RequestType::StartWatering:
                 controller_->transition_to(new OpeningValveState(request.zone));
+                controller_->get_event_listener()->on_request_result(
+                    {
+                        request.request_id, 
+                        request.zone, 
+                        IrrigationRequestStatus::Accepted, 
+                        IrrigationRequestRejectionReason::None
+                    }
+                );
                 return true;
             case RequestType::StopWatering:
-                controller_->get_event_listener()->on_error(
-                    static_cast<uint8_t>(IrrigationErrorCode::StopRequestedWhileIdle), request.zone);
+                controller_->get_event_listener()->on_request_result(
+                    {
+                        request.request_id, 
+                        request.zone, 
+                        IrrigationRequestStatus::Rejected, 
+                        IrrigationRequestRejectionReason::StopRequestedWhileIdle
+                    }
+                );
                 return false;
         }
     }

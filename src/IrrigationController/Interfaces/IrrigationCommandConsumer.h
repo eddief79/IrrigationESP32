@@ -2,15 +2,6 @@
 #include <cstdint>
 #include <string>
 
-using Guid = std::string;
-
-enum class IrrigationTargetType
-{
-    None,
-    Volume,
-    Duration
-};
-
 class IrrigationCommandConsumer
 {
     public:
