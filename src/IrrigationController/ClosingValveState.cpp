@@ -5,17 +5,17 @@
 #include "IrrigationController/IrrigationController.h"
 #include "IrrigationController/OpeningValveState.h"
 
-ClosingValveState::ClosingValveState(int valve_index)
+ClosingValveState::ClosingValveState(int zone)
 {
-    valve_index_ = valve_index;
+    zone_ = zone;
 }
 
 void ClosingValveState::on_enter()
 {
-    controller_->close_valve(valve_index_);
+    controller_->close_valve(zone_);
     controller_->get_water_usage().save_totals();
     controller_->get_event_listener()->on_watering_completed(
-        valve_index_, 
+        zone_, 
         controller_->get_water_usage().get_current_cycle_total_l(),
         controller_->get_current_cycle_elapsed_seconds()
     );

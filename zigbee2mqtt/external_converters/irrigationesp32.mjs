@@ -33,12 +33,12 @@ const irrigationStates = {
 
 const activeZones = {
     empty: 255,
-    zone_1: 0,
-    zone_2: 1,
-    zone_3: 2,
-    zone_4: 3,
-    zone_5: 4,
-    zone_6: 5,
+    zone_1: 1,
+    zone_2: 2,
+    zone_3: 3,
+    zone_4: 4,
+    zone_5: 5,
+    zone_6: 6,
 };
 
 export default {
@@ -107,7 +107,7 @@ export default {
                     "requestStartWatering",
                     {
                         requestId,
-                        zone: zone - 1,
+                        zone,
                         targetType: targetTypes[targetType] ?? 0,
                         targetValue: Number.isInteger(targetValue) ? targetValue : 0,
                     },

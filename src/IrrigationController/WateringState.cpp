@@ -12,23 +12,23 @@ namespace
     constexpr char TAG[] = "IRRIGATION_WATERING";
 }
 
-WateringState::WateringState(int valve_index)
+WateringState::WateringState(int zone)
 {
-    this->valve_index_ = valve_index;
+    this->zone_ = zone;
 }
 
 void WateringState::on_enter()
 {
     delay_ = 0;
     controller_->set_state(IrrigationControllerState::Watering);
-    controller_->set_indicated_active_zone(valve_index_);
+    controller_->set_indicated_active_zone(zone_);
     controller_->start_watering_timer();
-    controller_->get_event_listener()->on_watering_started(valve_index_);
+    controller_->get_event_listener()->on_watering_started(zone_);
 }
 
 void WateringState::update()
 {
-    controller_->get_water_usage().increment_total(valve_index_, controller_->get_water_used_delta());     
+    controller_->get_water_usage().increment_total(zone_, controller_->get_water_used_delta());     
     
     if (process_request())
         return;
@@ -44,7 +44,7 @@ void WateringState::update()
         && controller_->get_flow_meter().getFlowRate() < controller_->get_config().minWateringFlowRateThreshold())
     {
         controller_->transition_to(new ErrorState(
-            "No water flow detected in Watering state.", IrrigationErrorCode::NoWaterFlow, valve_index_));
+            "No water flow detected in Watering state.", IrrigationErrorCode::NoWaterFlow, zone_));
     }
 }
 
@@ -53,14 +53,14 @@ bool WateringState::check_watering_limits()
     if (controller_->get_current_cycle_elapsed_seconds() > controller_->get_config().maxWateringDurationSeconds())
     {
         controller_->transition_to(new ErrorState(
-            "Watering cycle exceeded the maximum duration.", IrrigationErrorCode::MaximumDurationExceeded, valve_index_));
+            "Watering cycle exceeded the maximum duration.", IrrigationErrorCode::MaximumDurationExceeded, zone_));
         return true;
     }
 
     if (controller_->get_water_usage().get_current_cycle_total_l() > controller_->get_config().maxWateringVolumeLiters())
     {
         controller_->transition_to(new ErrorState(
-            "Watering cycle exceeded the maximum volume.", IrrigationErrorCode::MaximumVolumeExceeded, valve_index_));
+            "Watering cycle exceeded the maximum volume.", IrrigationErrorCode::MaximumVolumeExceeded, zone_));
         return true;
     }
 
@@ -78,7 +78,7 @@ bool WateringState::process_request()
         switch (request.type)
         {
             case RequestType::StartWatering:
-                ESP_LOGW(TAG, "Ignoring start request for zone %u while zone %u is watering.", request.zone + 1, valve_index_ + 1);
+                ESP_LOGW(TAG, "Ignoring start request for zone %u while zone %u is watering.", request.zone, zone_);
                 controller_->get_event_listener()->on_request_result(
                     {
                         request.request_id, 
@@ -89,7 +89,7 @@ bool WateringState::process_request()
                 );
                 return false;
             case RequestType::StopWatering:
-                if (request.zone == valve_index_)
+                if (request.zone == zone_)
                 {                    
                     controller_->transition_to(new ClosingValveState(request.zone));
                     controller_->get_event_listener()->on_request_result(
@@ -104,7 +104,7 @@ bool WateringState::process_request()
                 }
                 else
                 {
-                    ESP_LOGW(TAG, "Ignoring stop request for zone %u while zone %u is watering.", request.zone + 1, valve_index_ + 1);
+                    ESP_LOGW(TAG, "Ignoring stop request for zone %u while zone %u is watering.", request.zone, zone_);
                     controller_->get_event_listener()->on_request_result(
                         {
                             request.request_id, 

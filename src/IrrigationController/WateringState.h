@@ -4,11 +4,11 @@
 class WateringState : public StateBase
 {
     private:
-        int valve_index_;
+        int zone_;
         int delay_;
         bool check_watering_limits();
     public:
-        WateringState(int valve_index);
+        WateringState(int zone);
         void on_enter() override;
         void update() override;
         bool process_request();

@@ -27,7 +27,7 @@ void ErrorState::on_enter()
 	controller_->set_indicated_active_zone(active_zone_);
 	ESP_LOGE(TAG, "%s", error_message_.c_str());
 
-	if (active_zone_ < controller_->get_config().activeZoneCount())
+	if (active_zone_ >= 1 && active_zone_ <= controller_->get_config().activeZoneCount())
 	{
 		controller_->close_valve(active_zone_);
 		controller_->get_water_usage().save_totals();

@@ -89,9 +89,9 @@ void IrrigationController::update()
         measurements.flow_rate = flowMeter_.getFlowRate();
         measurements.total_volume_l = static_cast<float>(waterUsage_.get_total_volume_ml()) / 1000.0f;
 
-        for (uint8_t zone = 0; zone < config_.activeZoneCount(); ++zone)
+        for (uint8_t zone = 1; zone <= config_.activeZoneCount(); ++zone)
         {
-            measurements.zone_volume_l[zone] = static_cast<float>(waterUsage_.get_zone_volume_ml(zone)) / 1000.0f;
+            measurements.zone_volume_l[zone - 1] = static_cast<float>(waterUsage_.get_zone_volume_ml(zone)) / 1000.0f;
         }
 
         eventListener_->on_measurements_updated(measurements);
@@ -100,12 +100,14 @@ void IrrigationController::update()
 
 void IrrigationController::open_valve(uint8_t zone)
 {
-    valves_[zone].open();
+    if (zone >= 1 && zone <= valves_.size())
+        valves_[zone - 1].open();
 }
 
 void IrrigationController::close_valve(uint8_t zone)
 {
-    valves_[zone].close();
+    if (zone >= 1 && zone <= valves_.size())
+        valves_[zone - 1].close();
 }
 
 void IrrigationController::close_all_valves()

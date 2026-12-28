@@ -73,9 +73,9 @@ void WaterUsage::save_totals()
 
 void WaterUsage::increment_total(uint8_t zone, uint64_t volume_ml)
 {
-    if (zone < config_.activeZoneCount())
+    if (zone >= 1 && zone <= config_.activeZoneCount())
     {
-        zoneTotals_ml_[zone] += volume_ml;
+        zoneTotals_ml_[zone - 1] += volume_ml;
         totalVolume_ml_ += volume_ml;
         currentCycleTotal_ml_ += volume_ml;
     }
@@ -88,9 +88,9 @@ uint64_t WaterUsage::get_total_volume_ml()
 
 uint64_t WaterUsage::get_zone_volume_ml(uint8_t zone)
 {
-    if (zone < config_.activeZoneCount())
+    if (zone >= 1 && zone <= config_.activeZoneCount())
     {
-        return zoneTotals_ml_[zone];
+        return zoneTotals_ml_[zone - 1];
     }
     return 0;
 }

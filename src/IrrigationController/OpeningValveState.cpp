@@ -4,15 +4,15 @@
 #include "IrrigationController/ErrorState.h"
 #include "IrrigationController/IrrigationController.h"
 
-OpeningValveState::OpeningValveState(int valve_index)
+OpeningValveState::OpeningValveState(int zone)
 {
-    this->valve_index_ = valve_index;
+    this->zone_ = zone;
 }
 
 void OpeningValveState::on_enter()
 {
-    controller_->open_valve(valve_index_);
-    controller_->transition_to(new WateringState(valve_index_));
+    controller_->open_valve(zone_);
+    controller_->transition_to(new WateringState(zone_));
 }
 
 void OpeningValveState::update()

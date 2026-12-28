@@ -4,9 +4,9 @@
 class ClosingValveState : public StateBase
 {
     private:
-        int valve_index_;
+        int zone_;
     public:
-        ClosingValveState(int valve_index);
+        ClosingValveState(int zone);
         void on_enter() override;
         void update() override;
 };
