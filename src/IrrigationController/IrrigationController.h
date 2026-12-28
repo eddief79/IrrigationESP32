@@ -20,13 +20,17 @@ class IrrigationController : public IrrigationCommandConsumer
         const GeneralConfig& config_;
         FlowMeter& flowMeter_;
         WaterUsage& waterUsage_;
-        StateBase *state_;
         IrrigationEventListener* eventListener_ = nullptr;
+        
+        StateBase *state_;
         std::vector<Valve> valves_;
         QueueHandle_t requestQueue_;
+
         bool initialized_ = false;
         IrrigationControllerState indicatedState_ = IrrigationControllerState::Unknown;
         uint8_t indicatedActiveZone_ = 0xFF;
+        IrrigationTargetType target_type_;
+        uint16_t target_value_;
         uint64_t waterUsedDelta_ml_ = 0;
         int64_t wateringStartTimeUs_ = 0;
         void configure_valves();
@@ -38,6 +42,10 @@ class IrrigationController : public IrrigationCommandConsumer
         void transition_to(StateBase *state);
         void set_state(IrrigationControllerState state);
         void set_indicated_active_zone(uint8_t zone);
+        void set_target(IrrigationTargetType target_type, uint16_t target_value);
+        void reset_target();
+        IrrigationTargetType get_target_type() const;
+        uint16_t get_target_value() const;
         void update();
 
         void open_valve(uint8_t zone);

@@ -70,6 +70,7 @@ void ErrorState::on_enter()
 			to_watering_abort_reason(error_code_)
 		});
 		controller_->get_water_usage().reset_current_cycle_total();
+		controller_->reset_target();
 	}
 	else if (error_code_ == IrrigationErrorCode::WaterFlowWhileIdle)
 	{

@@ -22,6 +22,7 @@ void ClosingValveState::on_enter()
         WateringAbortReason::None
     });
     controller_->get_water_usage().reset_current_cycle_total();
+    controller_->reset_target();
     controller_->transition_to(new IdleState());
 }
 

@@ -6,6 +6,7 @@
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "esp_log.h"
+#include "IrrigationController/ClosingValveState.h"
 
 namespace
 {
@@ -33,6 +34,9 @@ void WateringState::update()
     if (process_request())
         return;
 
+    if (check_watering_targets())
+        return;
+
     if (check_watering_limits())
         return;
 
@@ -45,6 +49,30 @@ void WateringState::update()
     {
         controller_->transition_to(new ErrorState(zone_, IrrigationErrorCode::NoWaterFlow, IrrigationControllerState::Watering));
     }
+}
+
+bool WateringState::check_watering_targets()
+{
+    switch (controller_->get_target_type())
+    {
+        case IrrigationTargetType::Duration:
+            if (controller_->get_current_cycle_elapsed_seconds() >= static_cast<uint64_t>(controller_->get_target_value()) * 60ULL)
+            {
+                controller_->transition_to(new ClosingValveState(zone_));
+                return true;
+            }
+            break;
+        case IrrigationTargetType::Volume:
+            if (controller_->get_water_usage().get_current_cycle_total_l() >= controller_->get_target_value())
+            {
+                controller_->transition_to(new ClosingValveState(zone_));
+                return true;
+            }
+            break;
+        case IrrigationTargetType::None:
+            break;
+    }
+    return false;
 }
 
 bool WateringState::check_watering_limits()

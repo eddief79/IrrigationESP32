@@ -78,6 +78,28 @@ void IrrigationController::set_indicated_active_zone(uint8_t zone)
     }
 }
 
+void IrrigationController::set_target(IrrigationTargetType target_type, uint16_t target_value)
+{
+    target_type_ = target_type;
+    target_value_ = target_value;
+}
+
+void IrrigationController::reset_target()
+{
+    target_type_ = IrrigationTargetType::None;
+    target_value_ = 0;
+}
+
+IrrigationTargetType IrrigationController::get_target_type() const
+{
+    return target_type_;
+}
+
+uint16_t IrrigationController::get_target_value() const
+{
+    return target_value_;
+}
+
 void IrrigationController::update()
 {
     waterUsedDelta_ml_ = flowMeter_.update();

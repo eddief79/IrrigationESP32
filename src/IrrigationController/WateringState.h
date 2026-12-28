@@ -7,6 +7,7 @@ class WateringState : public StateBase
         int zone_;
         int delay_;
         bool check_watering_limits();
+        bool check_watering_targets();
     public:
         WateringState(int zone);
         void on_enter() override;
