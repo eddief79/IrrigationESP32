@@ -126,7 +126,7 @@ bool IrrigationController::request_start_watering(uint8_t  zone)
     return xQueueSend(requestQueue_, &request, 0) == pdPASS;
 }
 
-bool IrrigationController::request_start_watering(uint8_t zone, IrrigationLimitType limit_type, uint8_t limit_value)
+bool IrrigationController::request_start_watering(uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
 {
     return false;
 }

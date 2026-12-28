@@ -33,6 +33,7 @@ constexpr uint16_t ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0005;
 constexpr uint16_t MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0006;
 constexpr uint16_t FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID = 0x0007;
 constexpr uint8_t CYCLE_COMPLETED_COMMAND_ID = 0x00;
+constexpr uint8_t REQUEST_START_WATERING_COMMAND_ID = 0x01;
 constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 constexpr char MANUFACTURER[] = "\x0f" "Open Irrigation";
 constexpr char MODEL[] = "\x0f" "IrrigationESP32";
@@ -514,7 +515,16 @@ esp_err_t ZigbeeController::create_zone_endpoints()
         .cmd_disc_cb = nullptr,
         .process_cmd_cb = nullptr,
     };
+    const ezb_zcl_custom_cluster_handlers_t measurements_handlers = {
+        .cluster_id = IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+        .cluster_role = EZB_ZCL_CLUSTER_SERVER,
+        .check_value_cb = nullptr,
+        .write_attr_cb = nullptr,
+        .cmd_disc_cb = nullptr,
+        .process_cmd_cb = ZigbeeController::process_irrigation_command,
+    };
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&configuration_handlers));
+    ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&measurements_handlers));
     ezb_zcl_core_action_handler_register(zigbee_action_handler);
     ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
     zigbee_endpoint_ready = true;
@@ -581,6 +591,54 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     }
 
     message->out.result = EZB_ZCL_STATUS_SUCCESS;
+}
+
+ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_hdr_t* header, const uint8_t* payload, uint16_t payload_length)
+{
+    if (instance_ == nullptr || header == nullptr || payload == nullptr)
+        return EZB_ZCL_STATUS_INVALID_FIELD;
+
+    if (header->cluster_id != IRRIGATION_MEASUREMENTS_CLUSTER_ID ||
+        header->cmd_id != REQUEST_START_WATERING_COMMAND_ID ||
+        payload_length != 5)
+    {
+        return EZB_ZCL_STATUS_INVALID_FIELD;
+    }
+
+    const uint8_t id = payload[0];
+    const uint8_t zone = payload[1];
+    const uint8_t target_type = payload[2];
+    const uint16_t target_value =
+        static_cast<uint16_t>(payload[3]) |
+        (static_cast<uint16_t>(payload[4]) << 8);
+
+    if (id != REQUEST_START_WATERING_COMMAND_ID ||
+        zone >= instance_->config_.activeZoneCount())
+    {
+        return EZB_ZCL_STATUS_ACTION_DENIED;
+    }
+
+    bool result;
+    switch (target_type)
+    {
+        case 0:
+            result = instance_->commandConsumer_->request_start_watering(zone);
+            break;
+        case 1:
+            if (target_value == 0)
+                return EZB_ZCL_STATUS_INVALID_VALUE;
+            result = instance_->commandConsumer_->request_start_watering(zone, IrrigationTargetType::Volume, target_value);
+            break;
+        case 2:
+            if (target_value == 0)
+                return EZB_ZCL_STATUS_INVALID_VALUE;
+            result = instance_->commandConsumer_->request_start_watering(zone, IrrigationTargetType::Duration, target_value);
+            break;
+        default:
+            return EZB_ZCL_STATUS_INVALID_VALUE;
+    }
+
+    return result ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INSUFFICIENT_SPACE;
 }
 
 ZigbeeController* ZigbeeController::instance_ = nullptr;

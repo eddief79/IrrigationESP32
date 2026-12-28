@@ -34,10 +34,11 @@ class ZigbeeController : public IrrigationEventListener
         static void set_zigbee_error_code(uint8_t error_code);
         static ezb_zcl_status_t check_configuration_attribute(uint16_t attr_id, uint8_t ep_id, void* value);
         static void write_configuration_attribute(uint8_t ep_id, uint16_t attr_id, void* new_value, uint16_t manuf_code);
+        static ezb_zcl_status_t process_irrigation_command(const ezb_zcl_cmd_hdr_t* header, const uint8_t* payload, uint16_t payload_length);
+        void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
         void initialize_zigbee();
         bool handle_zigbee_app_signal(const ezb_app_signal_t* signal);
         esp_err_t create_zone_endpoints();
-        void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
         
     public:
         ZigbeeController(GeneralConfig& config);

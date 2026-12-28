@@ -58,6 +58,39 @@ export default {
             }),
         },
     ],
+    toZigbee: [
+        {
+            key: ["request_watering"],
+            convertSet: async (entity, key, value, meta) => {
+                const request = typeof value === "object" && value !== null ? value : {};
+                const zone = request.zone ?? 1;
+                const targetType = request.target_type ?? request.targetType ?? "none";
+                const targetValue = Number(request.target_value ?? request.targetValue ?? 0);
+                const targetTypes = {none: 0, volume: 1, time: 2};
+                if (!Number.isInteger(zone) || zone < 1 || zone > 6) {
+                    throw new Error("zone must be an integer from 1 to 6");
+                }
+                if (!Number.isInteger(targetValue) || targetValue < 0 || targetValue > 65535) {
+                    throw new Error("target_value must be an integer from 0 to 65535");
+                }
+                if (targetTypes[targetType] === undefined) {
+                    throw new Error("target_type must be none, volume, or time");
+                }
+
+                await entity.command(
+                    "irrigationMeasurements",
+                    "requestStartWatering",
+                    {
+                        id: 1,
+                        zone: zone - 1,
+                        targetType: targetTypes[targetType] ?? 0,
+                        targetValue: Number.isInteger(targetValue) ? targetValue : 0,
+                    },
+                    {disableDefaultResponse: true},
+                );
+            },
+        },
+    ],
     extend: [
         m.deviceEndpoints({endpoints}),
         m.onOff({endpointNames: zoneEndpoints, powerOnBehavior: false}),
@@ -71,7 +104,18 @@ export default {
                 controllerState: {name: "controllerState", ID: 0x0003, type: Zcl.DataType.ENUM8},
                 errorCode: {name: "errorCode", ID: 0x0004, type: Zcl.DataType.ENUM8},
             },
-            commands: {},
+            commands: {
+                requestStartWatering: {
+                    name: "requestStartWatering",
+                    ID: 0x01,
+                    parameters: [
+                        {name: "id", type: Zcl.DataType.UINT8},
+                        {name: "zone", type: Zcl.DataType.UINT8},
+                        {name: "targetType", type: Zcl.DataType.ENUM8},
+                        {name: "targetValue", type: Zcl.DataType.UINT16},
+                    ],
+                },
+            },
             commandsResponse: {},
         }),
         m.deviceAddCustomCluster("irrigationZoneMeasurements", {
