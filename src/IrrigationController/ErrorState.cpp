@@ -8,31 +8,67 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "utility"
+#include <array>
 
 namespace
 {
     constexpr char TAG[] = "IRRIGATION_ERROR";
+    constexpr std::array<const char*, 8> ERROR_MESSAGES = {
+        "No error.",
+        "Water flow detected while idle.",
+        "Stop requested while idle.",
+        "No water flow detected while watering.",
+        "Watering cycle exceeded the maximum duration.",
+        "Watering cycle exceeded the maximum volume.",
+        "Start requested while watering.",
+        "Stop requested for inactive zone."
+    };
+
+    WateringAbortReason to_watering_abort_reason(IrrigationErrorCode error_code)
+    {
+        switch (error_code)
+        {
+            case IrrigationErrorCode::NoError:
+            case IrrigationErrorCode::WaterFlowWhileIdle:
+                return WateringAbortReason::None;
+            case IrrigationErrorCode::NoWaterFlow:
+                return WateringAbortReason::NoWaterFlow;
+            case IrrigationErrorCode::MaximumDurationExceeded:
+                return WateringAbortReason::MaximumDurationExceeded;
+            case IrrigationErrorCode::MaximumVolumeExceeded:
+                return WateringAbortReason::MaximumVolumeExceeded;
+        }
+        return WateringAbortReason::None;
+    }
 }
 
-ErrorState::ErrorState(std::string error_message, IrrigationErrorCode error_code, uint8_t active_zone)
-    : error_message_(std::move(error_message)),
+ErrorState::ErrorState(uint8_t zone, IrrigationErrorCode error_code, IrrigationControllerState previous_state)
+    : zone_(zone),
       error_code_(error_code),
-      active_zone_(active_zone)
+      previous_state_(previous_state)
 {
 }
 
 void ErrorState::on_enter()
 {
 	controller_->set_state(IrrigationControllerState::Error);
-	controller_->set_indicated_active_zone(active_zone_);
-	ESP_LOGE(TAG, "%s", error_message_.c_str());
+	controller_->set_indicated_active_zone(zone_);
+	const uint8_t error_index = static_cast<uint8_t>(error_code_);
+	ESP_LOGE(TAG, "%s", error_index < ERROR_MESSAGES.size()
+		? ERROR_MESSAGES[error_index]
+		: "Unknown irrigation error.");
 
-	if (active_zone_ >= 1 && active_zone_ <= controller_->get_config().activeZoneCount())
+	if (previous_state_ == IrrigationControllerState::Watering)
 	{
-		controller_->close_valve(active_zone_);
+		controller_->close_valve(zone_);
 		controller_->get_water_usage().save_totals();
-		const float cycle_volume_l = controller_->get_water_usage().get_current_cycle_total_l();
-		controller_->get_event_listener()->on_watering_completed(active_zone_, cycle_volume_l, controller_->get_current_cycle_elapsed_seconds());
+		controller_->get_event_listener()->on_watering_finished({
+			zone_,
+			controller_->get_water_usage().get_current_cycle_total_l(),
+			static_cast<uint16_t>(controller_->get_current_cycle_elapsed_seconds() / 60),
+			WateringCycleStatus::Aborted,
+			to_watering_abort_reason(error_code_)
+		});
 		controller_->get_water_usage().reset_current_cycle_total();
 	}
 	else if (error_code_ == IrrigationErrorCode::WaterFlowWhileIdle)
@@ -40,7 +76,7 @@ void ErrorState::on_enter()
 		controller_->close_all_valves();
 	}
 
-	controller_->get_event_listener()->on_error(static_cast<uint8_t>(error_code_), active_zone_);
+	controller_->get_event_listener()->on_error(static_cast<uint8_t>(error_code_), zone_);
 }
 
 void ErrorState::update()

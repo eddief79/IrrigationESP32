@@ -70,11 +70,18 @@ export default {
         },
         {
             cluster: "irrigationZoneMeasurements",
-            type: ["commandCycleCompleted"],
+            type: ["commandWateringFinished"],
             convert: (model, msg) => ({
-                action: "cycle_completed",
-                zone: msg.endpoint.ID,
-                duration_s: msg.data.duration_s,
+                action: "watering_finished",
+                zone: msg.data.zone,
+                status: ["completed", "aborted"][msg.data.status] ?? "aborted",
+                abort_reason: [
+                    "none",
+                    "no_water_flow",
+                    "maximum_duration_exceeded",
+                    "maximum_volume_exceeded",
+                ][msg.data.abortReason] ?? "none",
+                duration_min: msg.data.duration_min,
                 volume_l: msg.data.volume_l,
             }),
         },
@@ -162,11 +169,14 @@ export default {
             },
             commands: {},
             commandsResponse: {
-                cycleCompleted: {
-                    name: "cycleCompleted",
+                wateringFinished: {
+                    name: "wateringFinished",
                     ID: 0x00,
                     parameters: [
-                        {name: "duration_s", type: Zcl.DataType.UINT32},
+                        {name: "zone", type: Zcl.DataType.UINT8},
+                        {name: "status", type: Zcl.DataType.ENUM8},
+                        {name: "abortReason", type: Zcl.DataType.ENUM8},
+                        {name: "duration_min", type: Zcl.DataType.UINT16},
                         {name: "volume_l", type: Zcl.DataType.SINGLE},
                     ],
                 },

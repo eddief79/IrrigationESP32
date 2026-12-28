@@ -24,9 +24,7 @@ void IdleState::update()
     if (delay_ >= controller_->get_config().flowCheckDelaySeconds() 
         && controller_->get_flow_meter().getFlowRate() > controller_->get_config().zeroFlowRateThreshold())
     {
-        controller_->transition_to(new ErrorState(
-            "Water flow detected in Idle state. All valves should be closed.",
-            IrrigationErrorCode::WaterFlowWhileIdle));
+        controller_->transition_to(new ErrorState(0xFF, IrrigationErrorCode::WaterFlowWhileIdle, IrrigationControllerState::Idle));
     }
 }
 

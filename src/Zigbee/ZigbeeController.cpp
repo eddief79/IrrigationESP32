@@ -32,7 +32,7 @@ constexpr uint16_t MAX_WATERING_VOLUME_ATTRIBUTE_ID = 0x0004;
 constexpr uint16_t ZERO_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0005;
 constexpr uint16_t MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0006;
 constexpr uint16_t FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID = 0x0007;
-constexpr uint8_t CYCLE_COMPLETED_COMMAND_ID = 0x00;
+constexpr uint8_t WATERING_FINISHED_COMMAND_ID = 0x00;
 constexpr uint8_t REQUEST_START_WATERING_COMMAND_ID = 0x01;
 constexpr uint8_t REQUEST_RESULT_COMMAND_ID = 0x02;
 constexpr uint8_t COORDINATOR_ENDPOINT = 1;
@@ -264,14 +264,18 @@ void ZigbeeController::set_zigbee_zone_state(uint8_t zone, bool on)
         ESP_LOGW(TAG, "Failed updating zone %u state (status 0x%02x)", zone, status);
 }
 
-void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t duration_s, float volume_l)
+void ZigbeeController::send_zigbee_watering_finished(const WateringCycleResult& result)
 {
-    if (instance_ == nullptr || zone < 1 || zone > instance_->config_.activeZoneCount())
+    if (instance_ == nullptr || result.zone < 1 || result.zone > instance_->config_.activeZoneCount())
         return;
 
-    uint8_t payload[8] = {};
-    write_uint32_little_endian(&payload[0], duration_s);
-    write_float_little_endian(&payload[4], volume_l);
+    uint8_t payload[9] = {};
+    payload[0] = result.zone;
+    payload[1] = static_cast<uint8_t>(result.status);
+    payload[2] = static_cast<uint8_t>(result.abort_reason);
+    payload[3] = static_cast<uint8_t>(result.duration_min);
+    payload[4] = static_cast<uint8_t>(result.duration_min >> 8);
+    write_float_little_endian(&payload[5], result.volume_l);
 
     ezb_address_t coordinator_address{};
     coordinator_address.addr_mode = EZB_ADDR_MODE_SHORT;
@@ -281,7 +285,7 @@ void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t durati
         .cmd_ctrl = {
             .dst_addr = coordinator_address,
             .dst_ep = COORDINATOR_ENDPOINT,
-            .src_ep = zone,
+            .src_ep = result.zone,
             .cluster_id = IRRIGATION_ZONE_MEASUREMENTS_CLUSTER_ID,
             .manuf_code = EZB_ZCL_STD_MANUF_CODE,
             .fc = {
@@ -291,7 +295,7 @@ void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t durati
             },
             .cnf_ctx = {},
         },
-        .cmd_id = CYCLE_COMPLETED_COMMAND_ID,
+        .cmd_id = WATERING_FINISHED_COMMAND_ID,
         .data_length = sizeof(payload),
         .data = payload,
     };
@@ -301,7 +305,7 @@ void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t durati
     esp_zigbee_lock_release();
 
     if (status != ESP_OK)
-        ESP_LOGW(TAG, "Failed sending cycle-completed event for zone %u (status 0x%x)", zone, status);
+        ESP_LOGW(TAG, "Failed sending watering-finished event for zone %u (status 0x%x)", result.zone, status);
 }
 
 void ZigbeeController::send_zigbee_request_result(const IrrigationRequestResult& result)
@@ -764,20 +768,6 @@ void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
 void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)
 {
     set_zigbee_error_code(error_code);
-
-    // TODO: Improve error reporting to Zigbee2MQTT. 
-    //Currently, we only update the error code attribute, but we should also update the zone state based on the specific error code. 
-    // The commented-out switch statement below is a placeholder for future implementation.
-    // switch (static_cast<IrrigationErrorCode>(error_code))
-    // {
-    //     case IrrigationErrorCode::StopRequestedWhileIdle:
-    //     case IrrigationErrorCode::StartRequestedWhileWatering:
-    //     case IrrigationErrorCode::StopRequestedForInactiveZone:
-    //         set_zigbee_zone_state(zone, false);
-    //         break;
-    //     default:
-    //         break;
-    // }
 }
 
 void ZigbeeController::on_watering_started(uint8_t zone)
@@ -785,10 +775,10 @@ void ZigbeeController::on_watering_started(uint8_t zone)
     set_zigbee_zone_state(zone, true);
 }
 
-void ZigbeeController::on_watering_completed(uint8_t zone, float volume, uint32_t duration)
+void ZigbeeController::on_watering_finished(const WateringCycleResult& result)
 {
-    set_zigbee_zone_state(zone, false);
-    send_zigbee_cycle_completed(zone, duration, volume);
+    set_zigbee_zone_state(result.zone, false);
+    send_zigbee_watering_finished(result);
 }
 
 void ZigbeeController::on_measurements_updated(const Measurements& measurements)
