@@ -63,10 +63,14 @@ export default {
             key: ["request_watering"],
             convertSet: async (entity, key, value, meta) => {
                 const request = typeof value === "object" && value !== null ? value : {};
+                const requestId = request.id;
                 const zone = request.zone ?? 1;
                 const targetType = request.target_type ?? request.targetType ?? "none";
                 const targetValue = Number(request.target_value ?? request.targetValue ?? 0);
                 const targetTypes = {none: 0, volume: 1, time: 2};
+                if (typeof requestId !== "string" || requestId.length !== 36) {
+                    throw new Error("id must be a 36-character UUID or GUID");
+                }
                 if (!Number.isInteger(zone) || zone < 1 || zone > 6) {
                     throw new Error("zone must be an integer from 1 to 6");
                 }
@@ -81,7 +85,7 @@ export default {
                     "irrigationMeasurements",
                     "requestStartWatering",
                     {
-                        id: 1,
+                        requestId,
                         zone: zone - 1,
                         targetType: targetTypes[targetType] ?? 0,
                         targetValue: Number.isInteger(targetValue) ? targetValue : 0,
@@ -109,7 +113,7 @@ export default {
                     name: "requestStartWatering",
                     ID: 0x01,
                     parameters: [
-                        {name: "id", type: Zcl.DataType.UINT8},
+                        {name: "requestId", type: Zcl.DataType.CHAR_STR},
                         {name: "zone", type: Zcl.DataType.UINT8},
                         {name: "targetType", type: Zcl.DataType.ENUM8},
                         {name: "targetValue", type: Zcl.DataType.UINT16},

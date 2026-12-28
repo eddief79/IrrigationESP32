@@ -576,7 +576,7 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     bool result;
 
     if (startWaterinng)
-        result = commandConsumer_->request_start_watering(zone);
+        result = commandConsumer_->request_start_watering("", zone);
     else
         result = commandConsumer_->request_stop_watering(zone);
     
@@ -599,21 +599,32 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
         return EZB_ZCL_STATUS_INVALID_FIELD;
 
     if (header->cluster_id != IRRIGATION_MEASUREMENTS_CLUSTER_ID ||
-        header->cmd_id != REQUEST_START_WATERING_COMMAND_ID ||
-        payload_length != 5)
+        header->cmd_id != REQUEST_START_WATERING_COMMAND_ID)
     {
         return EZB_ZCL_STATUS_INVALID_FIELD;
     }
 
-    const uint8_t id = payload[0];
-    const uint8_t zone = payload[1];
-    const uint8_t target_type = payload[2];
-    const uint16_t target_value =
-        static_cast<uint16_t>(payload[3]) |
-        (static_cast<uint16_t>(payload[4]) << 8);
+    constexpr uint16_t REQUEST_ID_LENGTH = 36;
+    if (payload_length < REQUEST_ID_LENGTH + 4)
+        return EZB_ZCL_STATUS_INVALID_FIELD;
 
-    if (id != REQUEST_START_WATERING_COMMAND_ID ||
-        zone >= instance_->config_.activeZoneCount())
+    uint16_t request_id_offset = 0;
+    if (payload[0] == REQUEST_ID_LENGTH)
+        request_id_offset = 1;
+
+    if (payload_length < request_id_offset + REQUEST_ID_LENGTH + 4)
+        return EZB_ZCL_STATUS_INVALID_FIELD;
+
+    const std::string request_id(
+        reinterpret_cast<const char*>(&payload[request_id_offset]),
+        REQUEST_ID_LENGTH);
+    const uint8_t zone = payload[request_id_offset + REQUEST_ID_LENGTH];
+    const uint8_t target_type = payload[request_id_offset + REQUEST_ID_LENGTH + 1];
+    const uint16_t target_value =
+        static_cast<uint16_t>(payload[request_id_offset + REQUEST_ID_LENGTH + 2]) |
+        (static_cast<uint16_t>(payload[request_id_offset + REQUEST_ID_LENGTH + 3]) << 8);
+
+    if (zone >= instance_->config_.activeZoneCount())
     {
         return EZB_ZCL_STATUS_ACTION_DENIED;
     }
@@ -622,17 +633,19 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     switch (target_type)
     {
         case 0:
-            result = instance_->commandConsumer_->request_start_watering(zone);
+            result = instance_->commandConsumer_->request_start_watering(request_id, zone);
             break;
         case 1:
             if (target_value == 0)
                 return EZB_ZCL_STATUS_INVALID_VALUE;
-            result = instance_->commandConsumer_->request_start_watering(zone, IrrigationTargetType::Volume, target_value);
+            result = instance_->commandConsumer_->request_start_watering(
+                request_id, zone, IrrigationTargetType::Volume, target_value);
             break;
         case 2:
             if (target_value == 0)
                 return EZB_ZCL_STATUS_INVALID_VALUE;
-            result = instance_->commandConsumer_->request_start_watering(zone, IrrigationTargetType::Duration, target_value);
+            result = instance_->commandConsumer_->request_start_watering(
+                request_id, zone, IrrigationTargetType::Duration, target_value);
             break;
         default:
             return EZB_ZCL_STATUS_INVALID_VALUE;

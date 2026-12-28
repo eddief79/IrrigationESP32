@@ -116,7 +116,7 @@ void IrrigationController::close_all_valves()
     }
 }
 
-bool IrrigationController::request_start_watering(uint8_t  zone)
+bool IrrigationController::request_start_watering(const Guid& request_id, uint8_t  zone)
 {
     IrrigationRequest request{
         RequestType::StartWatering,
@@ -126,7 +126,7 @@ bool IrrigationController::request_start_watering(uint8_t  zone)
     return xQueueSend(requestQueue_, &request, 0) == pdPASS;
 }
 
-bool IrrigationController::request_start_watering(uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
+bool IrrigationController::request_start_watering(const Guid& request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
 {
     return false;
 }

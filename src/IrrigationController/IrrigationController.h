@@ -44,8 +44,8 @@ class IrrigationController : public IrrigationCommandConsumer
         void close_valve(uint8_t zone);
         void close_all_valves();
 
-        bool request_start_watering(uint8_t zone);
-        bool request_start_watering(uint8_t zone, IrrigationTargetType target_type, uint16_t target_value);
+        bool request_start_watering(const Guid& request_id, uint8_t zone);
+        bool request_start_watering(const Guid& request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value);
         bool request_stop_watering(uint8_t zone);
         std::optional<IrrigationRequest> get_next_request();
 
