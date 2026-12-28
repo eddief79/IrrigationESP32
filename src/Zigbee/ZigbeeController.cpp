@@ -34,6 +34,7 @@ constexpr uint16_t MIN_WATERING_FLOW_THRESHOLD_ATTRIBUTE_ID = 0x0006;
 constexpr uint16_t FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID = 0x0007;
 constexpr uint8_t CYCLE_COMPLETED_COMMAND_ID = 0x00;
 constexpr uint8_t REQUEST_START_WATERING_COMMAND_ID = 0x01;
+constexpr uint8_t REQUEST_RESULT_COMMAND_ID = 0x02;
 constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 constexpr char MANUFACTURER[] = "\x0f" "Open Irrigation";
 constexpr char MODEL[] = "\x0f" "IrrigationESP32";
@@ -301,6 +302,50 @@ void ZigbeeController::send_zigbee_cycle_completed(uint8_t zone, uint32_t durati
 
     if (status != ESP_OK)
         ESP_LOGW(TAG, "Failed sending cycle-completed event for zone %u (status 0x%x)", zone + 1, status);
+}
+
+void ZigbeeController::send_zigbee_request_result(const IrrigationRequestResult& result)
+{
+    if (instance_ == nullptr)
+        return;
+
+    constexpr uint8_t REQUEST_ID_LENGTH = 36;
+    uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1] = {};
+    payload[0] = REQUEST_ID_LENGTH;
+    std::memcpy(&payload[1], result.request_id.c_str(),
+        result.request_id.size() < REQUEST_ID_LENGTH ? result.request_id.size() : REQUEST_ID_LENGTH);
+    payload[1 + REQUEST_ID_LENGTH] = result.zone;
+    payload[2 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.status);
+
+    ezb_address_t coordinator_address{};
+    coordinator_address.addr_mode = EZB_ADDR_MODE_SHORT;
+    coordinator_address.u.short_addr = 0x0000;
+
+    const ezb_zcl_custom_cluster_cmd_t command = {
+        .cmd_ctrl = {
+            .dst_addr = coordinator_address,
+            .dst_ep = COORDINATOR_ENDPOINT,
+            .src_ep = static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT),
+            .cluster_id = IRRIGATION_MEASUREMENTS_CLUSTER_ID,
+            .manuf_code = EZB_ZCL_STD_MANUF_CODE,
+            .fc = {
+                .manuf_specific = 0,
+                .direction = 1,
+                .dis_default_rsp = 0,
+            },
+            .cnf_ctx = {},
+        },
+        .cmd_id = REQUEST_RESULT_COMMAND_ID,
+        .data_length = sizeof(payload),
+        .data = payload,
+    };
+
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    const ezb_err_t status = ezb_zcl_custom_cluster_cmd_req(&command);
+    esp_zigbee_lock_release();
+
+    if (status != ESP_OK)
+        ESP_LOGW(TAG, "Failed sending irrigation request result (status 0x%x)", status);
 }
 
 void ZigbeeController::set_zigbee_error_code(uint8_t error_code)
@@ -626,6 +671,12 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
 
     if (zone >= instance_->config_.activeZoneCount())
     {
+        const IrrigationRequestResult request_result{
+            request_id,
+            zone,
+            IrrigationRequestStatus::Rejected
+        };
+        instance_->on_request_result(request_result);
         return EZB_ZCL_STATUS_ACTION_DENIED;
     }
 
@@ -634,20 +685,34 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     {
         case 0:
             result = instance_->commandConsumer_->request_start_watering(request_id, zone);
+            instance_->on_request_result({request_id, zone,
+                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
             break;
         case 1:
-            if (target_value == 0)
+            if (target_value == 0) {
+                instance_->on_request_result({request_id, zone,
+                    IrrigationRequestStatus::Invalid});
                 return EZB_ZCL_STATUS_INVALID_VALUE;
+            }
             result = instance_->commandConsumer_->request_start_watering(
                 request_id, zone, IrrigationTargetType::Volume, target_value);
+            instance_->on_request_result({request_id, zone,
+                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
             break;
         case 2:
-            if (target_value == 0)
+            if (target_value == 0) {
+                instance_->on_request_result({request_id, zone,
+                    IrrigationRequestStatus::Invalid});
                 return EZB_ZCL_STATUS_INVALID_VALUE;
+            }
             result = instance_->commandConsumer_->request_start_watering(
                 request_id, zone, IrrigationTargetType::Duration, target_value);
+            instance_->on_request_result({request_id, zone,
+                result ? IrrigationRequestStatus::Accepted : IrrigationRequestStatus::QueueFull});
             break;
         default:
+            instance_->on_request_result({request_id, zone,
+                IrrigationRequestStatus::Invalid});
             return EZB_ZCL_STATUS_INVALID_VALUE;
     }
 
@@ -690,6 +755,11 @@ void ZigbeeController::wait_until_ready()
 void ZigbeeController::on_request_rejected(const IrrigationRequest &request)
 {
     set_zigbee_zone_state(request.zone, false);
+}
+
+void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
+{
+    send_zigbee_request_result(result);
 }
 
 void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)

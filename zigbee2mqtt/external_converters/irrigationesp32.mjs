@@ -48,6 +48,17 @@ export default {
     description: "Six-zone irrigation controller",
     fromZigbee: [
         {
+            cluster: "irrigationMeasurements",
+            type: ["commandRequestResult"],
+            convert: (model, msg) => ({
+                request_result: {
+                    id: msg.data.requestId,
+                    zone: msg.data.zone,
+                    status: ["accepted", "rejected", "invalid", "queue_full"][msg.data.status] ?? "invalid",
+                },
+            }),
+        },
+        {
             cluster: "irrigationZoneMeasurements",
             type: ["commandCycleCompleted"],
             convert: (model, msg) => ({
@@ -120,7 +131,17 @@ export default {
                     ],
                 },
             },
-            commandsResponse: {},
+            commandsResponse: {
+                requestResult: {
+                    name: "requestResult",
+                    ID: 0x02,
+                    parameters: [
+                        {name: "requestId", type: Zcl.DataType.CHAR_STR},
+                        {name: "zone", type: Zcl.DataType.UINT8},
+                        {name: "status", type: Zcl.DataType.ENUM8},
+                    ],
+                },
+            },
         }),
         m.deviceAddCustomCluster("irrigationZoneMeasurements", {
             name: "irrigationZoneMeasurements",
