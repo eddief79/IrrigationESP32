@@ -63,6 +63,7 @@ void ErrorState::on_enter()
 		controller_->close_valve(zone_);
 		controller_->get_water_usage().save_totals();
 		controller_->get_event_listener()->on_watering_finished({
+			controller_->get_request_id(),
 			zone_,
 			controller_->get_water_usage().get_current_cycle_total_l(),
 			static_cast<uint16_t>(controller_->get_current_cycle_elapsed_seconds() / 60),

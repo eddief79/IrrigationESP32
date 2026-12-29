@@ -18,6 +18,7 @@ enum class WateringAbortReason
 
 struct WateringCycleResult
 {
+    Guid request_id;
     uint8_t zone;
     float volume_l;
     uint16_t duration_min;

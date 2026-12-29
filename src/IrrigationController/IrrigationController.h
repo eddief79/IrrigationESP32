@@ -30,6 +30,7 @@ class IrrigationController : public IrrigationCommandConsumer
         IrrigationControllerState indicatedState_ = IrrigationControllerState::Unknown;
         uint8_t indicatedActiveZone_ = 0xFF;
         IrrigationTargetType target_type_;
+        Guid request_id_;
         uint16_t target_value_;
         uint64_t waterUsedDelta_ml_ = 0;
         int64_t wateringStartTimeUs_ = 0;
@@ -42,10 +43,11 @@ class IrrigationController : public IrrigationCommandConsumer
         void transition_to(StateBase *state);
         void set_state(IrrigationControllerState state);
         void set_indicated_active_zone(uint8_t zone);
-        void set_target(IrrigationTargetType target_type, uint16_t target_value);
+        void set_target(const Guid& request_id, IrrigationTargetType target_type, uint16_t target_value);
         void reset_target();
         IrrigationTargetType get_target_type() const;
         uint16_t get_target_value() const;
+        Guid get_request_id() const;
         void update();
 
         void open_valve(uint8_t zone);

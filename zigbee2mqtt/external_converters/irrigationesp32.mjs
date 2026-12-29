@@ -73,6 +73,7 @@ export default {
             type: ["commandWateringFinished"],
             convert: (model, msg) => ({
                 action: "watering_finished",
+                request_id: msg.data.requestId,
                 zone: msg.data.zone,
                 status: ["completed", "aborted"][msg.data.status] ?? "aborted",
                 abort_reason: [
@@ -173,6 +174,7 @@ export default {
                     name: "wateringFinished",
                     ID: 0x00,
                     parameters: [
+                        {name: "requestId", type: Zcl.DataType.CHAR_STR},
                         {name: "zone", type: Zcl.DataType.UINT8},
                         {name: "status", type: Zcl.DataType.ENUM8},
                         {name: "abortReason", type: Zcl.DataType.ENUM8},

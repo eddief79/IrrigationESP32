@@ -78,14 +78,16 @@ void IrrigationController::set_indicated_active_zone(uint8_t zone)
     }
 }
 
-void IrrigationController::set_target(IrrigationTargetType target_type, uint16_t target_value)
+void IrrigationController::set_target(const Guid& request_id, IrrigationTargetType target_type, uint16_t target_value)
 {
+    request_id_ = request_id;
     target_type_ = target_type;
     target_value_ = target_value;
 }
 
 void IrrigationController::reset_target()
 {
+    request_id_.clear();
     target_type_ = IrrigationTargetType::None;
     target_value_ = 0;
 }
@@ -98,6 +100,11 @@ IrrigationTargetType IrrigationController::get_target_type() const
 uint16_t IrrigationController::get_target_value() const
 {
     return target_value_;
+}
+
+Guid IrrigationController::get_request_id() const
+{
+    return request_id_;
 }
 
 void IrrigationController::update()

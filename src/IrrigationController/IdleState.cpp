@@ -39,7 +39,7 @@ bool IdleState::process_request()
         switch (request.type)
         {
             case RequestType::StartWatering:
-                controller_->set_target(request.target_type, request.target_value);
+                controller_->set_target(request.request_id, request.target_type, request.target_value);
                 controller_->transition_to(new OpeningValveState(request.zone));
                 controller_->get_event_listener()->on_request_result(
                     {

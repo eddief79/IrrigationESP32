@@ -269,13 +269,17 @@ void ZigbeeController::send_zigbee_watering_finished(const WateringCycleResult& 
     if (instance_ == nullptr || result.zone < 1 || result.zone > instance_->config_.activeZoneCount())
         return;
 
-    uint8_t payload[9] = {};
-    payload[0] = result.zone;
-    payload[1] = static_cast<uint8_t>(result.status);
-    payload[2] = static_cast<uint8_t>(result.abort_reason);
-    payload[3] = static_cast<uint8_t>(result.duration_min);
-    payload[4] = static_cast<uint8_t>(result.duration_min >> 8);
-    write_float_little_endian(&payload[5], result.volume_l);
+    constexpr uint8_t REQUEST_ID_LENGTH = 36;
+    uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1 + 1 + 2 + 4] = {};
+    payload[0] = REQUEST_ID_LENGTH;
+    std::memcpy(&payload[1], result.request_id.c_str(),
+        result.request_id.size() < REQUEST_ID_LENGTH ? result.request_id.size() : REQUEST_ID_LENGTH);
+    payload[1 + REQUEST_ID_LENGTH] = result.zone;
+    payload[2 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.status);
+    payload[3 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.abort_reason);
+    payload[4 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.duration_min);
+    payload[5 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.duration_min >> 8);
+    write_float_little_endian(&payload[6 + REQUEST_ID_LENGTH], result.volume_l);
 
     ezb_address_t coordinator_address{};
     coordinator_address.addr_mode = EZB_ADDR_MODE_SHORT;
