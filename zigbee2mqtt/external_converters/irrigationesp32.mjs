@@ -54,7 +54,7 @@ export default {
                 request_result: {
                     id: msg.data.requestId,
                     zone: msg.data.zone,
-                    status: ["queued", "accepted", "rejected", "invalid"][msg.data.status] ?? "invalid",
+                    status: ["accepted", "rejected", "invalid"][msg.data.status] ?? "invalid",
                     rejection_reason: [
                         "none",
                         "queue_full",

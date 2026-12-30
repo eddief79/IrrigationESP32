@@ -4,7 +4,6 @@
 
 enum class IrrigationRequestStatus
 {
-    Queued,
     Accepted,
     Rejected,
     Invalid

@@ -172,11 +172,11 @@ bool IrrigationController::request_start_watering(const Guid& request_id, uint8_
 
     bool result = xQueueSend(requestQueue_, &request, 0) == pdPASS;
 
-    if (eventListener_ != nullptr)
+    if (!result && eventListener_ != nullptr)
     {
         eventListener_->on_request_result({request.request_id, zone, 
-            result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
-            result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
+            IrrigationRequestStatus::Rejected,
+            IrrigationRequestRejectionReason::QueueFull});
     }
 
     return result;
@@ -194,11 +194,11 @@ bool IrrigationController::request_stop_watering(uint8_t  zone)
 
     bool result = xQueueSend(requestQueue_, &request, 0) == pdPASS;
 
-    if (eventListener_ != nullptr)
+    if (!result && eventListener_ != nullptr)
     {
         eventListener_->on_request_result({request.request_id, zone, 
-            result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
-            result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
+            IrrigationRequestStatus::Rejected,
+            IrrigationRequestRejectionReason::QueueFull});
     }
 
     return result;

@@ -696,9 +696,12 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
         // Target type 0: No target specified, start watering indefinitely
         case 0:
             result = instance_->commandConsumer_->request_start_watering(request_id, zone);
-            instance_->on_request_result({request_id, zone,
-                result ? IrrigationRequestStatus::Queued : IrrigationRequestStatus::Rejected,
-                result ? IrrigationRequestRejectionReason::None : IrrigationRequestRejectionReason::QueueFull});
+            if (!result)
+            {
+                instance_->on_request_result({request_id, zone,
+                    IrrigationRequestStatus::Rejected,
+                    IrrigationRequestRejectionReason::QueueFull});
+            }
             break;
         // Target type 1: Target specified by volume
         case 1:
