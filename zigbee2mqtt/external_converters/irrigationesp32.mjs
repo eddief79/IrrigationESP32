@@ -94,7 +94,10 @@ export default {
                 const request = typeof value === "object" && value !== null ? value : {};
                 const requestId = request.id;
                 const zone = request.zone ?? 1;
-                const targetType = request.target_type ?? request.targetType ?? "none";
+                //const targetType = request.target_type ?? request.targetType ?? "none";
+                const targetType = String(
+                    request.target_type ?? request.targetType ?? "none",
+                ).trim().toLowerCase();
                 const targetValue = Number(request.target_value ?? request.targetValue ?? 0);
                 const targetTypes = {none: 0, volume: 1, time: 2};
                 if (typeof requestId !== "string" || requestId.length !== 36) {
@@ -107,17 +110,25 @@ export default {
                     throw new Error("target_value must be an integer from 0 to 65535");
                 }
                 if (targetTypes[targetType] === undefined) {
-                    throw new Error("target_type must be none, volume, or time");
+                    throw new Error(
+                        `target_type must be none, volume, or time; received ${JSON.stringify(targetType)} (${typeof targetType})`,
+                    );
                 }
 
-                await entity.command(
+                const endpoint = meta.device.getEndpoint(7);
+
+                if (!endpoint) {
+                    throw new Error("Irrigation controller endpoint 7 not found");
+                }
+
+                await endpoint.command(
                     "irrigationMeasurements",
                     "requestStartWatering",
                     {
                         requestId,
                         zone,
-                        targetType: targetTypes[targetType] ?? 0,
-                        targetValue: Number.isInteger(targetValue) ? targetValue : 0,
+                        targetType: targetTypes[targetType],
+                        targetValue,
                     },
                     {disableDefaultResponse: true},
                 );
