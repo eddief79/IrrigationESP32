@@ -25,7 +25,6 @@ class IrrigationEventListener
         virtual ~IrrigationEventListener() = default;
         virtual void on_state_changed(IrrigationControllerState new_state) = 0;
         virtual void on_active_zone_changed(uint8_t zone) = 0;
-        virtual void on_request_rejected(const IrrigationRequest& request) = 0;
         virtual void on_request_result(const IrrigationRequestResult& result) = 0;
         virtual void on_error(uint8_t error_code, uint8_t zone) = 0;
         virtual void on_watering_started(uint8_t zone) = 0;

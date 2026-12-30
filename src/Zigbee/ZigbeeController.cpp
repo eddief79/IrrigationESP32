@@ -762,13 +762,17 @@ void ZigbeeController::wait_until_ready()
     xEventGroupWaitBits(readiness_event_, ZIGBEE_READY_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
 }
 
-void ZigbeeController::on_request_rejected(const IrrigationRequest &request)
-{
-    set_zigbee_zone_state(request.zone, false);
-}
-
 void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
 {
+    if (result.status == IrrigationRequestStatus::Accepted)
+    {
+        set_zigbee_zone_state(result.zone, true);
+    }
+    else
+    {
+        set_zigbee_zone_state(result.zone, false);
+    }
+    
     send_zigbee_request_result(result);
 }
 

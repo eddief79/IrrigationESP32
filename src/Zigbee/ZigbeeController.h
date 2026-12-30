@@ -46,7 +46,6 @@ class ZigbeeController : public IrrigationEventListener
         void set_command_consumer(IrrigationCommandConsumer* consumer);
         void start();
         void wait_until_ready();
-        void on_request_rejected(const IrrigationRequest& request) override;
         void on_request_result(const IrrigationRequestResult& result) override;
         void on_error(uint8_t error_code, uint8_t zone) override;
         void on_watering_started(uint8_t zone) override;

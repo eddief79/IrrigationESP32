@@ -94,8 +94,6 @@ void ErrorState::update()
 			}
 		);
 		ESP_LOGW(TAG, "Discarding irrigation request while error is latched.");
-		//TODO: Might be obsolete. Consider setting the switch state in onrequestresult.
-		controller_->get_event_listener()->on_request_rejected(request_opt.value());
 	}
 
 	update_timer();
