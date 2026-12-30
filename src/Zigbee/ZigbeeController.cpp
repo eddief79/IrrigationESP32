@@ -6,6 +6,7 @@
 #include "FlowMeter.h"
 #include "WaterUsage.h"
 #include "GeneralConfig.h"
+#include <cstdlib>
 #include <cstring>
 #include <cmath>
 #include "ezbee/zcl/cluster/custom.h"
@@ -272,8 +273,10 @@ void ZigbeeController::send_zigbee_watering_finished(const WateringCycleResult& 
     constexpr uint8_t REQUEST_ID_LENGTH = 36;
     uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1 + 1 + 2 + 4] = {};
     payload[0] = REQUEST_ID_LENGTH;
-    std::memcpy(&payload[1], result.request_id.c_str(),
-        result.request_id.size() < REQUEST_ID_LENGTH ? result.request_id.size() : REQUEST_ID_LENGTH);
+    if (result.request_id != nullptr)
+    {
+        std::memcpy(&payload[1], result.request_id, REQUEST_ID_LENGTH);
+    }
     payload[1 + REQUEST_ID_LENGTH] = result.zone;
     payload[2 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.status);
     payload[3 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.abort_reason);
@@ -320,8 +323,10 @@ void ZigbeeController::send_zigbee_request_result(const IrrigationRequestResult&
     constexpr uint8_t REQUEST_ID_LENGTH = 36;
     uint8_t payload[1 + REQUEST_ID_LENGTH + 1 + 1 + 1] = {};
     payload[0] = REQUEST_ID_LENGTH;
-    std::memcpy(&payload[1], result.request_id.c_str(),
-        result.request_id.size() < REQUEST_ID_LENGTH ? result.request_id.size() : REQUEST_ID_LENGTH);
+    if (result.request_id != nullptr)
+    {
+        std::memcpy(&payload[1], result.request_id, REQUEST_ID_LENGTH);
+    }
     payload[1 + REQUEST_ID_LENGTH] = result.zone;
     payload[2 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.status);
     payload[3 + REQUEST_ID_LENGTH] = static_cast<uint8_t>(result.rejection_reason);
@@ -630,7 +635,7 @@ void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t 
     bool result;
 
     if (startWaterinng)
-        result = commandConsumer_->request_start_watering("", zone);
+        result = commandConsumer_->request_start_watering(nullptr, zone);
     else
         result = commandConsumer_->request_stop_watering(zone);
     
@@ -652,6 +657,9 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     if (instance_ == nullptr || header == nullptr || payload == nullptr)
         return EZB_ZCL_STATUS_INVALID_FIELD;
 
+    ESP_LOGI(TAG, "Received irrigation command (cluster 0x%04x, cmd 0x%02x, payload length %u)",
+        header->cluster_id, header->cmd_id, payload_length);
+
     if (header->cluster_id != IRRIGATION_MEASUREMENTS_CLUSTER_ID ||
         header->cmd_id != REQUEST_START_WATERING_COMMAND_ID)
     {
@@ -669,9 +677,12 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     if (payload_length < request_id_offset + REQUEST_ID_LENGTH + 4)
         return EZB_ZCL_STATUS_INVALID_FIELD;
 
-    const std::string request_id(
-        reinterpret_cast<const char*>(&payload[request_id_offset]),
-        REQUEST_ID_LENGTH);
+    Guid request_id = static_cast<Guid>(std::malloc(REQUEST_ID_LENGTH + 1));
+    if (request_id == nullptr)
+        return EZB_ZCL_STATUS_INSUFFICIENT_SPACE;
+
+    std::memcpy(request_id, &payload[request_id_offset], REQUEST_ID_LENGTH);
+    request_id[REQUEST_ID_LENGTH] = '\0';
     const uint8_t zone = payload[request_id_offset + REQUEST_ID_LENGTH];
     const uint8_t target_type = payload[request_id_offset + REQUEST_ID_LENGTH + 1];
     const uint16_t target_value =
@@ -691,8 +702,11 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     }
 
     bool result;
+    ESP_LOGI(TAG, "Processing irrigation request: request_id=%s, zone=%u, target_type=%u, target_value=%u",
+        request_id, zone, target_type, target_value);
     switch (target_type)
     {
+
         // Target type 0: No target specified, start watering indefinitely
         case 0:
             result = instance_->commandConsumer_->request_start_watering(request_id, zone);
@@ -772,8 +786,12 @@ void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
     {
         set_zigbee_zone_state(result.zone, false);
     }
-    
+
     send_zigbee_request_result(result);
+    if (result.status != IrrigationRequestStatus::Accepted)
+    {
+        std::free(result.request_id);
+    }
 }
 
 void ZigbeeController::on_error(uint8_t error_code, uint8_t zone)
@@ -790,6 +808,7 @@ void ZigbeeController::on_watering_finished(const WateringCycleResult& result)
 {
     set_zigbee_zone_state(result.zone, false);
     send_zigbee_watering_finished(result);
+    std::free(result.request_id);
 }
 
 void ZigbeeController::on_measurements_updated(const Measurements& measurements)

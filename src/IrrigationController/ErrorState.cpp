@@ -7,7 +7,6 @@
 #include "WaterUsage.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "utility"
 #include <array>
 
 namespace

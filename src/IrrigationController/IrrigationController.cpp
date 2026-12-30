@@ -78,7 +78,7 @@ void IrrigationController::set_indicated_active_zone(uint8_t zone)
     }
 }
 
-void IrrigationController::set_target(const Guid& request_id, IrrigationTargetType target_type, uint16_t target_value)
+void IrrigationController::set_target(Guid request_id, IrrigationTargetType target_type, uint16_t target_value)
 {
     request_id_ = request_id;
     target_type_ = target_type;
@@ -87,7 +87,7 @@ void IrrigationController::set_target(const Guid& request_id, IrrigationTargetTy
 
 void IrrigationController::reset_target()
 {
-    request_id_.clear();
+    request_id_ = nullptr;
     target_type_ = IrrigationTargetType::None;
     target_value_ = 0;
 }
@@ -147,7 +147,7 @@ void IrrigationController::close_all_valves()
     }
 }
 
-bool IrrigationController::request_start_watering(const Guid& request_id, uint8_t  zone)
+bool IrrigationController::request_start_watering(Guid request_id, uint8_t  zone)
 {
     IrrigationRequest request{
         RequestType::StartWatering,
@@ -160,7 +160,7 @@ bool IrrigationController::request_start_watering(const Guid& request_id, uint8_
     return xQueueSend(requestQueue_, &request, 0) == pdPASS;
 }
 
-bool IrrigationController::request_start_watering(const Guid& request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
+bool IrrigationController::request_start_watering(Guid request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value)
 {
     IrrigationRequest request{
         RequestType::StartWatering,
@@ -174,7 +174,7 @@ bool IrrigationController::request_start_watering(const Guid& request_id, uint8_
 
     if (!result && eventListener_ != nullptr)
     {
-        eventListener_->on_request_result({request.request_id, zone, 
+        eventListener_->on_request_result({request.request_id, zone,
             IrrigationRequestStatus::Rejected,
             IrrigationRequestRejectionReason::QueueFull});
     }
@@ -187,7 +187,7 @@ bool IrrigationController::request_stop_watering(uint8_t  zone)
     IrrigationRequest request{
         RequestType::StopWatering,
         zone,
-        "",
+        nullptr,
         IrrigationTargetType::None,
         0
     };
@@ -206,7 +206,7 @@ bool IrrigationController::request_stop_watering(uint8_t  zone)
 
 std::optional<IrrigationRequest> IrrigationController::get_next_request()
 {
-    IrrigationRequest request;
+    IrrigationRequest request{};
 
     if (xQueueReceive(requestQueue_, &request, 0) != pdPASS)
         return std::nullopt;

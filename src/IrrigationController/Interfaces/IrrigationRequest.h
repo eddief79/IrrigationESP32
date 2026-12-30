@@ -1,7 +1,8 @@
 #pragma once
-#include <string>
 
-using Guid = std::string;
+#include <cstdint>
+
+using Guid = char*;
 
 enum class RequestType
 {
@@ -20,7 +21,7 @@ struct IrrigationRequest
 {
     RequestType type;
     uint8_t zone;
-    const Guid request_id;
+    Guid request_id;
     IrrigationTargetType target_type;
     uint16_t target_value;
 };
