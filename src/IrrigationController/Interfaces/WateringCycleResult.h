@@ -11,6 +11,7 @@ enum class WateringCycleStatus
 enum class WateringAbortReason
 {
     None,
+    WaterFlowWhileIdle,
     NoWaterFlow,
     MaximumDurationExceeded,
     MaximumVolumeExceeded

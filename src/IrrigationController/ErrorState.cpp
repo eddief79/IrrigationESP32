@@ -15,12 +15,9 @@ namespace
     constexpr std::array<const char*, 8> ERROR_MESSAGES = {
         "No error.",
         "Water flow detected while idle.",
-        "Stop requested while idle.",
         "No water flow detected while watering.",
         "Watering cycle exceeded the maximum duration.",
-        "Watering cycle exceeded the maximum volume.",
-        "Start requested while watering.",
-        "Stop requested for inactive zone."
+        "Watering cycle exceeded the maximum volume."
     };
 
     WateringAbortReason to_watering_abort_reason(IrrigationErrorCode error_code)
@@ -28,8 +25,9 @@ namespace
         switch (error_code)
         {
             case IrrigationErrorCode::NoError:
+				return WateringAbortReason::None;
             case IrrigationErrorCode::WaterFlowWhileIdle:
-                return WateringAbortReason::None;
+				return WateringAbortReason::WaterFlowWhileIdle;
             case IrrigationErrorCode::NoWaterFlow:
                 return WateringAbortReason::NoWaterFlow;
             case IrrigationErrorCode::MaximumDurationExceeded:

@@ -788,6 +788,7 @@ void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
     }
 
     send_zigbee_request_result(result);
+
     if (result.status != IrrigationRequestStatus::Accepted)
     {
         std::free(result.request_id);

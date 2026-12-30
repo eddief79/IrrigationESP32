@@ -4,6 +4,7 @@
 #include "IrrigationController/IrrigationController.h"
 #include "FlowMeter.h"
 #include "GeneralConfig.h"
+#include <esp_log.h>
 
 void IdleState::on_enter()
 {
@@ -39,8 +40,6 @@ bool IdleState::process_request()
         switch (request.type)
         {
             case RequestType::StartWatering:
-                controller_->set_target(request.request_id, request.target_type, request.target_value);
-                controller_->transition_to(new OpeningValveState(request.zone));
                 controller_->get_event_listener()->on_request_result(
                     {
                         request.request_id, 
@@ -49,6 +48,8 @@ bool IdleState::process_request()
                         IrrigationRequestRejectionReason::None
                     }
                 );
+                controller_->set_target(request.request_id, request.target_type, request.target_value);
+                controller_->transition_to(new OpeningValveState(request.zone));
                 return true;
             case RequestType::StopWatering:
                 controller_->get_event_listener()->on_request_result(

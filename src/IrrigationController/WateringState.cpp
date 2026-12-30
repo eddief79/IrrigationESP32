@@ -116,7 +116,6 @@ bool WateringState::process_request()
             case RequestType::StopWatering:
                 if (request.zone == zone_)
                 {                    
-                    controller_->transition_to(new ClosingValveState(request.zone));
                     controller_->get_event_listener()->on_request_result(
                         {
                             request.request_id, 
@@ -125,6 +124,7 @@ bool WateringState::process_request()
                             IrrigationRequestRejectionReason::None
                         }
                     );
+                    controller_->transition_to(new ClosingValveState(request.zone));
                     return true;
                 }
                 else
