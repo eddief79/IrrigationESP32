@@ -135,6 +135,36 @@ export default {
                 );
             },
         },
+        {
+            key: ["request_stop_watering"],
+            convertSet: async (entity, key, value, meta) => {
+                const request = typeof value === "object" && value !== null ? value : {};
+                const requestId = request.id;
+                const zone = request.zone ?? 1;
+                if (typeof requestId !== "string" || requestId.length !== 36) {
+                    throw new Error("id must be a 36-character UUID or GUID");
+                }
+                if (!Number.isInteger(zone) || zone < 1 || zone > 6) {
+                    throw new Error("zone must be an integer from 1 to 6");
+                }
+
+                const endpoint = meta.device.getEndpoint(7);
+
+                if (!endpoint) {
+                    throw new Error("Irrigation controller endpoint 7 not found");
+                }
+
+                await endpoint.command(
+                    "irrigationMeasurements",
+                    "requestStopWatering",
+                    {
+                        requestId,
+                        zone,
+                    },
+                    {disableDefaultResponse: true},
+                );
+            },
+        },
     ],
     extend: [
         m.deviceEndpoints({endpoints}),
@@ -158,6 +188,14 @@ export default {
                         {name: "zone", type: Zcl.DataType.UINT8},
                         {name: "targetType", type: Zcl.DataType.ENUM8},
                         {name: "targetValue", type: Zcl.DataType.UINT16},
+                    ],
+                },
+                requestStopWatering: {
+                    name: "requestStopWatering",
+                    ID: 0x03,
+                    parameters: [
+                        {name: "requestId", type: Zcl.DataType.CHAR_STR},
+                        {name: "zone", type: Zcl.DataType.UINT8},
                     ],
                 },
             },

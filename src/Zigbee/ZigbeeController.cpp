@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <mutex>
+#include <unordered_set>
 #include "ezbee/zcl/cluster/custom.h"
 
 constexpr char TAG[] = "IRRIGATION_ZIGBEE";
@@ -36,12 +38,16 @@ constexpr uint16_t FLOW_METER_PULSES_PER_LITER_ATTRIBUTE_ID = 0x0007;
 constexpr uint8_t WATERING_FINISHED_COMMAND_ID = 0x00;
 constexpr uint8_t REQUEST_START_WATERING_COMMAND_ID = 0x01;
 constexpr uint8_t REQUEST_RESULT_COMMAND_ID = 0x02;
+constexpr uint8_t REQUEST_STOP_WATERING_COMMAND_ID = 0x03;
 constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 constexpr char MANUFACTURER[] = "\x0f" "Open Irrigation";
 constexpr char MODEL[] = "\x0f" "IrrigationESP32";
 
 namespace
 {
+    std::mutex stop_request_ids_mutex;
+    std::unordered_set<Guid> stop_request_ids;
+
     float initial_flow_rate = 0.0f;
     float initial_total_volume_l = 0.0f;
     uint8_t initial_active_zone = 0xFF;
@@ -585,20 +591,26 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
         header->cluster_id, header->cmd_id, payload_length);
 
     if (header->cluster_id != IRRIGATION_MEASUREMENTS_CLUSTER_ID ||
-        header->cmd_id != REQUEST_START_WATERING_COMMAND_ID)
+        (header->cmd_id != REQUEST_START_WATERING_COMMAND_ID &&
+         header->cmd_id != REQUEST_STOP_WATERING_COMMAND_ID))
     {
         return EZB_ZCL_STATUS_INVALID_FIELD;
     }
 
     constexpr uint16_t REQUEST_ID_LENGTH = 36;
-    if (payload_length < REQUEST_ID_LENGTH + 4)
+    const bool is_stop_request = header->cmd_id == REQUEST_STOP_WATERING_COMMAND_ID;
+    const uint16_t minimum_payload_length =
+        is_stop_request ? REQUEST_ID_LENGTH + 1 : REQUEST_ID_LENGTH + 4;
+    if (payload_length < minimum_payload_length)
         return EZB_ZCL_STATUS_INVALID_FIELD;
 
     uint16_t request_id_offset = 0;
     if (payload[0] == REQUEST_ID_LENGTH)
         request_id_offset = 1;
 
-    if (payload_length < request_id_offset + REQUEST_ID_LENGTH + 4)
+    const uint16_t command_payload_length =
+        is_stop_request ? REQUEST_ID_LENGTH + 1 : REQUEST_ID_LENGTH + 4;
+    if (payload_length < request_id_offset + command_payload_length)
         return EZB_ZCL_STATUS_INVALID_FIELD;
 
     Guid request_id = static_cast<Guid>(std::malloc(REQUEST_ID_LENGTH + 1));
@@ -608,6 +620,34 @@ ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_
     std::memcpy(request_id, &payload[request_id_offset], REQUEST_ID_LENGTH);
     request_id[REQUEST_ID_LENGTH] = '\0';
     const uint8_t zone = payload[request_id_offset + REQUEST_ID_LENGTH];
+
+    if (is_stop_request)
+    {
+        std::lock_guard<std::mutex> lock(stop_request_ids_mutex);
+        stop_request_ids.insert(request_id);
+    }
+
+    if (is_stop_request)
+    {
+        ESP_LOGI(TAG, "Processing irrigation stop request: request_id=%s, zone=%u",
+            request_id, zone);
+
+        if (zone < 1 || zone > instance_->config_.activeZoneCount())
+        {
+            const IrrigationRequestResult request_result{
+                request_id,
+                zone,
+                IrrigationRequestStatus::Rejected,
+                IrrigationRequestRejectionReason::InactiveZone
+            };
+            instance_->on_request_result(request_result);
+            return EZB_ZCL_STATUS_ACTION_DENIED;
+        }
+
+        const bool result = instance_->commandConsumer_->request_stop_watering(request_id, zone);
+        return result ? EZB_ZCL_STATUS_SUCCESS : EZB_ZCL_STATUS_INSUFFICIENT_SPACE;
+    }
+
     const uint8_t target_type = payload[request_id_offset + REQUEST_ID_LENGTH + 1];
     const uint16_t target_value =
         static_cast<uint16_t>(payload[request_id_offset + REQUEST_ID_LENGTH + 2]) |
@@ -702,18 +742,29 @@ void ZigbeeController::wait_until_ready()
 
 void ZigbeeController::on_request_result(const IrrigationRequestResult& result)
 {
-    if (result.status == IrrigationRequestStatus::Accepted)
+    bool is_stop_request = false;
+    {
+        std::lock_guard<std::mutex> lock(stop_request_ids_mutex);
+        const auto stop_request = stop_request_ids.find(result.request_id);
+        if (stop_request != stop_request_ids.end())
+        {
+            is_stop_request = true;
+            stop_request_ids.erase(stop_request);
+        }
+    }
+
+    if (result.status == IrrigationRequestStatus::Accepted && !is_stop_request)
     {
         set_zigbee_zone_state(result.zone, true);
     }
-    else
+    else if (result.status != IrrigationRequestStatus::Accepted)
     {
         set_zigbee_zone_state(result.zone, false);
     }
 
     send_zigbee_request_result(result);
 
-    if (result.status != IrrigationRequestStatus::Accepted)
+    if (is_stop_request || result.status != IrrigationRequestStatus::Accepted)
     {
         std::free(result.request_id);
     }
