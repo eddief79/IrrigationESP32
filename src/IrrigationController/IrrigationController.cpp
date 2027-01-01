@@ -8,6 +8,7 @@
 #include "WaterUsage.h"
 #include "esp_timer.h"
 #include "esp_err.h"
+#include <esp_log.h>
 
 IrrigationController::IrrigationController(const GeneralConfig& config, FlowMeter& flowMeter, WaterUsage& waterUsage)
     : config_(config),
@@ -182,12 +183,13 @@ bool IrrigationController::request_start_watering(Guid request_id, uint8_t zone,
     return result;
 }
 
-bool IrrigationController::request_stop_watering(uint8_t  zone)
+bool IrrigationController::request_stop_watering(Guid request_id, uint8_t zone)
 {
+    ESP_LOGI("IrrigationController", "Requesting stop watering: request_id=%s, zone=%u", request_id, zone);
     IrrigationRequest request{
         RequestType::StopWatering,
         zone,
-        nullptr,
+        request_id,
         IrrigationTargetType::None,
         0
     };

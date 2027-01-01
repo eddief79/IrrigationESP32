@@ -127,19 +127,6 @@ bool ZigbeeController::zigbee_app_signal_handler(const ezb_app_signal_t *signal)
     return instance_ ? instance_->handle_zigbee_app_signal(signal) : true;
 }
 
-void ZigbeeController::zigbee_action_handler(ezb_zcl_core_action_callback_id_t callback_id, void *message)
-{
-    if (!instance_ || callback_id != EZB_ZCL_CORE_SET_ATTR_VALUE_CB_ID)
-        return;
-
-    auto *attribute_message = static_cast<ezb_zcl_set_attr_value_message_t*>(message);
-    if (attribute_message == nullptr)
-        return;
-
-    if (attribute_message->info.cluster_id == EZB_ZCL_CLUSTER_ID_ON_OFF)
-        instance_->handle_on_off_attribute(attribute_message);
-}
-
 ezb_zcl_status_t ZigbeeController::check_configuration_attribute(uint16_t attr_id, uint8_t ep_id, void *value)
 {
     if (instance_ == nullptr || ep_id != static_cast<uint8_t>(FIRST_ENDPOINT + ZONE_COUNT) || value == nullptr)
@@ -584,72 +571,9 @@ esp_err_t ZigbeeController::create_zone_endpoints()
     };
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&configuration_handlers));
     ESP_ERROR_CHECK(ezb_zcl_custom_cluster_handlers_register(&measurements_handlers));
-    ezb_zcl_core_action_handler_register(zigbee_action_handler);
     ESP_ERROR_CHECK(ezb_af_device_desc_register(device));
     zigbee_endpoint_ready = true;
     return ESP_OK;
-}
-
-void ZigbeeController::handle_on_off_attribute(ezb_zcl_set_attr_value_message_t *message)
-{
-    if (message == nullptr)
-        return;
-
-    if (
-        message->info.cluster_id != EZB_ZCL_CLUSTER_ID_ON_OFF ||
-        message->in.attribute.id != EZB_ZCL_ATTR_ON_OFF_ON_OFF_ID ||
-        message->info.status != EZB_ZCL_STATUS_SUCCESS)
-    {
-        message->out.result = EZB_ZCL_STATUS_INVALID_FIELD;
-        return;
-    }
-
-    if (message->in.attribute.data.value == nullptr)
-    {
-        message->out.result = EZB_ZCL_STATUS_INVALID_TYPE;
-        return;
-    }
-
-    const uint8_t endpoint = message->info.dst_ep;
-    if (endpoint < FIRST_ENDPOINT || endpoint >= FIRST_ENDPOINT + ZONE_COUNT)
-    {
-        ESP_LOGW(TAG, "Rejecting command for invalid zone endpoint %u",
-            static_cast<unsigned int>(endpoint));
-        message->out.result = EZB_ZCL_STATUS_NOT_FOUND;
-        return;
-    }
-
-    const uint8_t zone = endpoint;
-    if (zone > config_.activeZoneCount())
-    {
-        ESP_LOGW(TAG, "Rejecting command for inactive zone %u (endpoint %u); Active zone count is %u.",
-            static_cast<unsigned int>(zone),
-            endpoint,
-            config_.activeZoneCount());
-        set_zigbee_zone_state(zone, false);
-        message->out.result = EZB_ZCL_STATUS_ACTION_DENIED;
-        return;
-    }
-
-    bool startWaterinng = *static_cast<const uint8_t*>(message->in.attribute.data.value) != 0;
-    bool result;
-
-    if (startWaterinng)
-        result = commandConsumer_->request_start_watering(nullptr, zone);
-    else
-        result = commandConsumer_->request_stop_watering(zone);
-    
-    if (!result)
-    {
-        ESP_LOGE(TAG, "Rejecting zone %u command: irrigation request queue is full",
-            static_cast<unsigned int>(zone));
-        if (startWaterinng)
-            set_zigbee_zone_state(zone, false);
-        message->out.result = EZB_ZCL_STATUS_INSUFFICIENT_SPACE;
-        return;
-    }
-
-    message->out.result = EZB_ZCL_STATUS_SUCCESS;
 }
 
 ezb_zcl_status_t ZigbeeController::process_irrigation_command(const ezb_zcl_cmd_hdr_t* header, const uint8_t* payload, uint16_t payload_length)

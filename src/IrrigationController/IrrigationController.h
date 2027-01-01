@@ -56,7 +56,7 @@ class IrrigationController : public IrrigationCommandConsumer
 
         bool request_start_watering(Guid request_id, uint8_t zone);
         bool request_start_watering(Guid request_id, uint8_t zone, IrrigationTargetType target_type, uint16_t target_value);
-        bool request_stop_watering(uint8_t zone);
+        bool request_stop_watering(Guid request_id, uint8_t zone);
         std::optional<IrrigationRequest> get_next_request();
 
         void set_event_listener(IrrigationEventListener* listener);

@@ -28,7 +28,6 @@ class ZigbeeController : public IrrigationEventListener
         static void task_entry(void *pvParameters);
         static void retry_network_steering(TimerHandle_t);
         static bool zigbee_app_signal_handler(const ezb_app_signal_t* signal);
-        static void zigbee_action_handler(ezb_zcl_core_action_callback_id_t callback_id, void* message);
         static void set_zigbee_zone_state(uint8_t zone, bool on);
         static void send_zigbee_watering_finished(const WateringCycleResult& result);
         static void send_zigbee_request_result(const IrrigationRequestResult& result);
@@ -36,7 +35,6 @@ class ZigbeeController : public IrrigationEventListener
         static ezb_zcl_status_t check_configuration_attribute(uint16_t attr_id, uint8_t ep_id, void* value);
         static void write_configuration_attribute(uint8_t ep_id, uint16_t attr_id, void* new_value, uint16_t manuf_code);
         static ezb_zcl_status_t process_irrigation_command(const ezb_zcl_cmd_hdr_t* header, const uint8_t* payload, uint16_t payload_length);
-        void handle_on_off_attribute(ezb_zcl_set_attr_value_message_t* message);
         void initialize_zigbee();
         bool handle_zigbee_app_signal(const ezb_app_signal_t* signal);
         esp_err_t create_zone_endpoints();
