@@ -78,6 +78,7 @@ export default {
                 status: ["completed", "aborted"][msg.data.status] ?? "aborted",
                 abort_reason: [
                     "none",
+                    "water_flow_while_idle",
                     "no_water_flow",
                     "maximum_duration_exceeded",
                     "maximum_volume_exceeded",
@@ -190,7 +191,7 @@ export default {
                         {name: "status", type: Zcl.DataType.ENUM8},
                         {name: "abortReason", type: Zcl.DataType.ENUM8},
                         {name: "duration_min", type: Zcl.DataType.UINT16},
-                        {name: "volume_l", type: Zcl.DataType.SINGLE},
+                        {name: "volume_l", type: Zcl.DataType.SINGLE_PREC},
                     ],
                 },
             },
